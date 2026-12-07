@@ -4,9 +4,13 @@
 
 **From your phone. Right here.**
 
+**[Download for Windows](https://github.com/w3lz0/Tuda/releases)** · [Quick start](#use-the-windows-build) · [Security](SECURITY.md)
+
 Tuda receives files from a phone browser on a Windows computer over a local network. No phone app, account or cloud storage is required. Photos and other files keep their original bytes.
 
-Version **0.3.0** adds explicit device approval, receiver hardening and resource limits. It is an early release, not an independently audited security product.
+Version **0.3.1** includes the security hardening introduced in 0.3.0, links directly to the project repository and removes the BETA badge. It is an early release, not an independently audited security product.
+
+![Tuda desktop interface with incoming files](assets/screenshots/tuda-desktop.png)
 
 ## Use the Windows build
 
@@ -98,7 +102,7 @@ npm run format:check
 npm run pack
 ```
 
-`dev` builds and launches Electron. Restart it after editing source files. `pack` produces `release/0.3.0/win-unpacked/Tuda.exe` and checks packaged assets and the preload bridge. The application is unsigned; there is no code-signing certificate included.
+`dev` builds and launches Electron. Restart it after editing source files. `pack` produces `release/0.3.1/win-unpacked/Tuda.exe` and checks packaged assets and the preload bridge. The application is unsigned; there is no code-signing certificate included.
 
 `test:web` uses an installed Google Chrome at its standard Windows path. It runs the production React and phone pages against the actual receiver; desktop dialogs and IPC are adapted. `test:ui` targets an actual Electron instance and requires an environment able to launch Electron's Windows sandbox.
 

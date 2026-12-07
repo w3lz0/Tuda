@@ -2,7 +2,7 @@
 
 ## Supported version
 
-Security hardening in this repository targets version 0.3.0. Versions 0.2.x should not be used as a security baseline. They accept QR credentials without desktop device approval and include a malformed-request crash that is fixed in 0.3.0.
+Security hardening in this repository targets versions 0.3.x. Versions 0.2.x should not be used as a security baseline. They accept QR credentials without desktop device approval and include a malformed-request crash that is fixed in 0.3.0.
 
 ## Reporting
 

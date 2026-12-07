@@ -1,6 +1,6 @@
 import path from "node:path";
 export const APP_ID = "app.tuda.desktop";
-export const GITHUB_URL = "https://github.com/w3lz0";
+export const GITHUB_URL = "https://github.com/w3lz0/Tuda";
 export function shortcutDetails(
   executable: string,
   appPath: string,

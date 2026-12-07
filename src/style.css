@@ -101,16 +101,6 @@ button:active:not(:disabled) {
   border-radius: 11px;
   margin-right: 2px;
 }
-.beta {
-  font-size: 8px;
-  letter-spacing: 1px;
-  font-weight: 500;
-  color: #999;
-  border: 1px solid #333;
-  border-radius: 4px;
-  padding: 3px 4px;
-  margin: 6px 0 0 4px;
-}
 .sidebar-caption {
   color: #626262;
   font-size: 9px;

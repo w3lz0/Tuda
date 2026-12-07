@@ -1,6 +1,8 @@
-# Validation: Tuda 0.3.0
+# Validation: Tuda 0.3.1
 
 The checks below are performed during preparation of this release. They are scoped verification, not a claim that every possible vulnerability has been excluded.
+
+Changes from 0.3.0 are limited to the project link, removal of the BETA badge, version metadata and README presentation. Receiver and security behavior are unchanged.
 
 ## Automated checks
 

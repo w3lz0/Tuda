@@ -28,7 +28,7 @@ test("Windows shortcut points to Tuda, keeps its AppUserModelID and uses an acce
     false,
   );
   assert.equal(dev.args, '"C:\\My Projects\\Tuda"');
-  assert.equal(GITHUB_URL, "https://github.com/w3lz0");
+  assert.equal(GITHUB_URL, "https://github.com/w3lz0/Tuda");
 });
 
 test("taskbar uses a real external ICO, stable identity and correct relaunch command", () => {

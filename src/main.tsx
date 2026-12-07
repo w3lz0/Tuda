@@ -361,7 +361,7 @@ function App() {
           <span className="brand-icon">
             <ArrowUpRight size={25} />
           </span>
-          tuda<span className="beta">BETA</span>
+          tuda
         </button>
         <div className="sidebar-caption">
           {t("YOUR SPACE", "ТВОЁ ПРОСТРАНСТВО")}
@@ -872,9 +872,9 @@ function App() {
                   </p>
                 </div>
                 <footer className="settings-about">
-                  <span>Tuda v0.3.0</span>
+                  <span>Tuda v0.3.1</span>
                   <a
-                    href="https://github.com/w3lz0"
+                    href="https://github.com/w3lz0/Tuda"
                     onClick={(event) => {
                       event.preventDefault();
                       action(() => window.tuda.openGitHub());

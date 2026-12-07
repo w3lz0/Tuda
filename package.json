@@ -1,6 +1,6 @@
 {
   "name": "tuda",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "С телефона — прямо сюда",
   "author": "Tuda contributors",
   "private": true,
@@ -45,7 +45,7 @@
     "appId": "app.tuda.desktop",
     "productName": "Tuda",
     "directories": {
-      "output": "release/0.3.0"
+      "output": "release/0.3.1"
     },
     "files": [
       "dist/**",

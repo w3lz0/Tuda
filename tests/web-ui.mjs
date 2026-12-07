@@ -165,6 +165,7 @@ try {
     .evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
   assert.equal(await desktop.locator(".local-card,.sidebar-footer").count(), 0);
   await desktop.screenshot({ path: path.join(out, "desktop-en.png") });
+  assert.equal(await desktop.locator(".beta").count(), 0);
   const image = await desktop.evaluate(() => {
     const canvas = document.createElement("canvas");
     canvas.width = 480;
@@ -310,10 +311,13 @@ try {
     .waitFor();
   assert.equal(shortcuts, 1);
   const github = desktop.getByRole("link", { name: "GitHub" });
-  assert.equal(await github.getAttribute("href"), "https://github.com/w3lz0");
+  assert.equal(
+    await github.getAttribute("href"),
+    "https://github.com/w3lz0/Tuda",
+  );
   await github.click();
   assert.equal(githubOpens, 1);
-  await desktop.getByText("Tuda v0.3.0", { exact: true }).waitFor();
+  await desktop.getByText("Tuda v0.3.1", { exact: true }).waitFor();
   await desktop.locator(".titlebar img").evaluate((image) => {
     if (!image.complete || !image.naturalWidth) throw Error("Missing app mark");
   });
