@@ -1,0 +1,13 @@
+node_modules/
+dist/
+dist-electron/
+release/
+work/
+test-results/
+*.log
+*.pem
+*.key
+*.pfx
+*.p12
+.env
+.env.*
