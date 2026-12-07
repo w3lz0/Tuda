@@ -1,0 +1,79 @@
+{
+  "name": "tuda",
+  "version": "0.3.0",
+  "description": "С телефона — прямо сюда",
+  "author": "Tuda contributors",
+  "private": true,
+  "type": "module",
+  "main": "dist-electron/main.js",
+  "scripts": {
+    "dev": "npm run build && electron .",
+    "build": "tsc --noEmit -p tsconfig.json && tsc -p tsconfig.electron.json && vite build",
+    "start": "electron .",
+    "test": "npm run build && node --test --test-timeout=20000 tests/*.test.mjs",
+    "pack": "npm run build && electron-builder --win dir && node tests/pack-check.mjs",
+    "dist": "npm run build && electron-builder --win portable",
+    "test:ui": "npm run build && node tests/ui.mjs",
+    "test:web": "npm run build && node tests/web-ui.mjs",
+    "format": "prettier --write electron src public tests scripts *.json *.ts *.html *.md",
+    "format:check": "prettier --check electron src public tests scripts *.json *.ts *.html *.md",
+    "check:source": "node scripts/check-source.mjs"
+  },
+  "dependencies": {
+    "lucide-react": "^0.468.0",
+    "qrcode": "^1.5.4",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@babel/parser": "^8.1.5",
+    "@playwright/test": "^1.58.0",
+    "@types/node": "^24.0.0",
+    "@types/qrcode": "^1.5.5",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "@vitejs/plugin-react": "^6.0.0",
+    "electron": "^45.6.1",
+    "electron-builder": "^26.0.12",
+    "postcss": "^8.5.34",
+    "prettier": "^3.10.2",
+    "selfsigned": "^5.5.0",
+    "typescript": "^5.9.3",
+    "vite": "^8.4.1"
+  },
+  "build": {
+    "appId": "app.tuda.desktop",
+    "productName": "Tuda",
+    "directories": {
+      "output": "release/0.3.0"
+    },
+    "files": [
+      "dist/**",
+      "dist-electron/**",
+      "package.json",
+      "assets/**"
+    ],
+    "win": {
+      "target": "portable",
+      "icon": "assets/tuda.ico",
+      "signExecutable": false
+    },
+    "portable": {
+      "artifactName": "Tuda-${version}-portable.exe"
+    },
+    "electronDist": "node_modules/electron/dist",
+    "extraResources": [
+      {
+        "from": "assets/tuda.ico",
+        "to": "tuda.ico"
+      },
+      {
+        "from": "assets/tuda.png",
+        "to": "tuda.png"
+      }
+    ]
+  },
+  "overrides": {
+    "tar": "^8.1.5"
+  }
+}

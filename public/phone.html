@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width,initial-scale=1,viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#171717" />
+    <title>Tuda · Send files</title>
+    <link rel="stylesheet" href="/phone.css" />
+  </head>
+  <body>
+    <header>
+      <div class="brand"><i>↗</i>tuda</div>
+      <div class="header-right">
+        <span id="connection"></span
+        ><select id="language" aria-label="Language">
+          <option value="auto">Auto</option>
+          <option value="en">EN</option>
+          <option value="ru">RU</option>
+        </select>
+      </div>
+    </header>
+    <main>
+      <div class="eyebrow" id="eyebrow"></div>
+      <h1 id="heading"></h1>
+      <p id="intro"></p>
+      <button class="drop" id="choose" disabled>
+        <span class="plus">＋</span><strong id="choose-label"></strong
+        ><small id="quality"></small></button
+      ><input id="files" type="file" multiple />
+      <div id="pairing" hidden>
+        <p id="pairing-title"></p>
+        <strong id="pairing-code"></strong>
+      </div>
+      <div class="list" id="list"></div>
+      <button class="send" id="send" disabled></button>
+      <div id="message" role="status" aria-live="polite"></div>
+      <p class="note" id="note"></p>
+    </main>
+    <script src="/phone.js" defer></script>
+  </body>
+</html>
