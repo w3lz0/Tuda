@@ -71,6 +71,26 @@ try {
   assert.equal(await readFile(destination, "utf8"), "Привет из телефона!");
   await desktop.screenshot({ path: path.join(out, "received.png") });
   await desktop.getByRole("button", { name: "Settings", exact: true }).click();
+  const scaleSlider = desktop.getByRole("slider", { name: "Interface scale" });
+  assert.equal(await scaleSlider.inputValue(), "100");
+  await desktop
+    .getByRole("button", { name: "Set scale to 200%", exact: true })
+    .click();
+  await desktop.waitForFunction(
+    () => getComputedStyle(document.documentElement).zoom === "2",
+  );
+  assert.equal(
+    (await desktop.evaluate(() => window.tuda.state())).settings.scale,
+    200,
+  );
+  await scaleSlider.scrollIntoViewIfNeeded();
+  await desktop.screenshot({ path: path.join(out, "electron-scale-200.png") });
+  await desktop
+    .getByRole("button", { name: "Set scale to 100%", exact: true })
+    .click();
+  await desktop.waitForFunction(
+    () => getComputedStyle(document.documentElement).zoom === "1",
+  );
   await desktop
     .getByRole("heading", { name: "Just the way you like it." })
     .waitFor();

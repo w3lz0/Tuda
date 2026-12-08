@@ -1,6 +1,6 @@
 {
   "name": "tuda",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "description": "С телефона — прямо сюда",
   "author": "Tuda contributors",
   "private": true,
@@ -37,15 +37,16 @@
     "electron-builder": "^26.0.12",
     "postcss": "^8.5.34",
     "prettier": "^3.10.2",
+    "resedit": "1.7.2",
     "selfsigned": "^5.5.0",
     "typescript": "^5.9.3",
     "vite": "^8.4.1"
   },
   "build": {
-    "appId": "app.tuda.desktop",
+    "appId": "app.tuda.windows",
     "productName": "Tuda",
     "directories": {
-      "output": "release/0.3.1"
+      "output": "release/0.3.2"
     },
     "files": [
       "dist/**",

@@ -1107,3 +1107,80 @@ nav button svg {
   background: #171717;
   margin: 20px 0;
 }
+
+:root {
+  --interface-scale: 1;
+  zoom: var(--interface-scale);
+}
+.app,
+.main {
+  min-height: calc(100vh / var(--interface-scale));
+}
+.titlebar {
+  zoom: calc(1 / var(--interface-scale));
+}
+.sidebar {
+  top: calc(50px / var(--interface-scale));
+  overflow-y: auto;
+}
+.main {
+  padding-top: calc(50px / var(--interface-scale));
+  container-type: inline-size;
+}
+.scale-row {
+  display: block;
+}
+.scale-heading {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 12px;
+  margin-bottom: 16px;
+}
+.scale-heading output {
+  font-variant-numeric: tabular-nums;
+  color: #bbb;
+}
+.scale-row input {
+  display: block;
+  width: 100%;
+  margin: 0;
+  accent-color: #ececec;
+  cursor: pointer;
+  -webkit-app-region: no-drag;
+}
+.scale-row input:focus-visible {
+  outline: 2px solid #c5d6e5;
+  outline-offset: 4px;
+}
+.scale-stops {
+  display: flex;
+  justify-content: space-between;
+  margin: 8px -6px -6px;
+}
+.scale-stops button {
+  background: none;
+  border: 0;
+  padding: 6px;
+  color: #aaa;
+  font-size: 10px;
+}
+.scale-stops button:hover {
+  color: #fff;
+}
+@container (max-width: 500px) {
+  .receive-page,
+  .content-page {
+    padding-left: 18px;
+    padding-right: 18px;
+  }
+  .setting-row {
+    flex-wrap: wrap;
+  }
+  .pair-card {
+    flex-direction: column;
+  }
+  .topbar {
+    padding: 0 18px;
+  }
+}

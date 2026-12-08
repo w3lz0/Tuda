@@ -51,6 +51,7 @@ type State = {
     folder: string;
     notifications: boolean;
     reducedMotion: boolean;
+    scale: number;
     backgroundMode: boolean;
     language: "en" | "ru";
     address: string;
@@ -116,6 +117,12 @@ function App() {
   useEffect(() => {
     document.documentElement.lang = state?.settings.language || "en";
   }, [state?.settings.language]);
+  useEffect(() => {
+    document.documentElement.style.setProperty(
+      "--interface-scale",
+      String((state?.settings.scale ?? 100) / 100),
+    );
+  }, [state?.settings.scale]);
   useEffect(() => {
     if (toast) {
       const timer = setTimeout(() => setToast(""), 4500);
@@ -691,6 +698,60 @@ function App() {
                     </select>
                   </div>
                 </div>
+                <h3 className="settings-label">
+                  {t("Appearance", "Внешний вид")}
+                </h3>
+                <div className="settings-group">
+                  <div className="setting-row scale-row">
+                    <div className="scale-heading">
+                      <label htmlFor="interface-scale">
+                        {t("Interface scale", "Масштаб интерфейса")}
+                      </label>
+                      <output htmlFor="interface-scale">
+                        {state.settings.scale}%
+                      </output>
+                    </div>
+                    <input
+                      id="interface-scale"
+                      type="range"
+                      min="50"
+                      max="200"
+                      step="1"
+                      list="scale-stops"
+                      value={state.settings.scale}
+                      aria-valuetext={`${state.settings.scale}%`}
+                      onChange={(e) =>
+                        action(() =>
+                          window.tuda.settings({
+                            scale: Number(e.target.value),
+                          }),
+                        )
+                      }
+                    />
+                    <datalist id="scale-stops">
+                      {[50, 100, 150, 200].map((value) => (
+                        <option key={value} value={value} label={`${value}%`} />
+                      ))}
+                    </datalist>
+                    <div className="scale-stops">
+                      {[50, 100, 150, 200].map((value) => (
+                        <button
+                          key={value}
+                          type="button"
+                          aria-label={t(
+                            `Set scale to ${value}%`,
+                            `Установить масштаб ${value}%`,
+                          )}
+                          onClick={() =>
+                            action(() => window.tuda.settings({ scale: value }))
+                          }
+                        >
+                          {value}%
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
                 <h3 className="settings-label">{t("Files", "Файлы")}</h3>
                 <div className="settings-group">
                   <Setting
@@ -872,7 +933,7 @@ function App() {
                   </p>
                 </div>
                 <footer className="settings-about">
-                  <span>Tuda v0.3.1</span>
+                  <span>Tuda v0.3.2</span>
                   <a
                     href="https://github.com/w3lz0/Tuda"
                     onClick={(event) => {

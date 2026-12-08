@@ -8,7 +8,7 @@
 
 Tuda receives files from a phone browser on a Windows computer over a local network. No phone app, account or cloud storage is required. Photos and other files keep their original bytes.
 
-Version **0.3.1** includes the security hardening introduced in 0.3.0, links directly to the project repository and removes the BETA badge. It is an early release, not an independently audited security product.
+Version **0.3.2** adds a persistent desktop interface scale setting from 50% to 200%, with quick stops at 50%, 100%, 150% and 200% (default 100%). It retains the security hardening introduced in 0.3.0 and the project link introduced in 0.3.1. It is an early release, not an independently audited security product.
 
 ![Tuda desktop interface with incoming files](assets/screenshots/tuda-desktop.png)
 
@@ -38,7 +38,7 @@ Closing the window keeps the receiver running when **Keep running in the tray** 
 
 The preferred address defaults to `192.168.1.51`. If unavailable, Tuda selects another private IPv4 address. The server binds to that specific interface. Changing the network address invalidates existing phone sessions; it is refused while an upload is active.
 
-Desktop shortcuts point to the current executable. Recreate a shortcut if the extracted application folder moves. A previously pinned Electron shortcut may need to be removed and replaced with a pin to the new Tuda executable.
+Desktop shortcuts point to the current executable. Recreate a shortcut if the extracted application folder moves. Windows window icons load the multi-size ICO directly. Packaged taskbar entries and shortcuts use the icon embedded in Tuda.exe. On startup, packaged builds create or repair their Tuda Start Menu shortcut to keep its target, icon and application ID current after moving the application. The stable Windows application ID is `app.tuda.windows`; development runs use `app.tuda.windows.development` and a separate desktop shortcut name. This replaces the legacy `app.tuda.desktop` identity, which can retain an obsolete taskbar icon association. Settings and history keep their existing storage location. If an old pinned shortcut shows a blank icon, unpin it, fully quit Tuda from the tray, launch the current Tuda.exe and pin its running window again.
 
 ## Security boundaries
 
@@ -102,7 +102,7 @@ npm run format:check
 npm run pack
 ```
 
-`dev` builds and launches Electron. Restart it after editing source files. `pack` produces `release/0.3.1/win-unpacked/Tuda.exe` and checks packaged assets and the preload bridge. The application is unsigned; there is no code-signing certificate included.
+`dev` builds and launches Electron. Restart it after editing source files. `pack` produces `release/0.3.2/win-unpacked/Tuda.exe` and checks packaged assets and the preload bridge. The application is unsigned; there is no code-signing certificate included.
 
 `test:web` uses an installed Google Chrome at its standard Windows path. It runs the production React and phone pages against the actual receiver; desktop dialogs and IPC are adapted. `test:ui` targets an actual Electron instance and requires an environment able to launch Electron's Windows sandbox.
 

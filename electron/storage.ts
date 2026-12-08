@@ -9,6 +9,7 @@ export type Settings = {
   folder: string;
   notifications: boolean;
   reducedMotion: boolean;
+  scale: number;
   backgroundMode: boolean;
   language: "en" | "ru";
   address: string;
@@ -19,10 +20,19 @@ export function defaults(folder: string): Settings {
     folder,
     notifications: true,
     reducedMotion: false,
+    scale: 100,
     backgroundMode: true,
     language: "en",
     address: "192.168.1.51",
   };
+}
+export function validScale(value: unknown): value is number {
+  return (
+    typeof value === "number" &&
+    Number.isInteger(value) &&
+    value >= 50 &&
+    value <= 200
+  );
 }
 export function chooseAddress(preferred: string, available: string[]) {
   return available.includes(preferred) ? preferred : available[0] || "";
@@ -45,6 +55,7 @@ export class StateStore {
         if (typeof value[key] === "boolean") settings[key] = value[key];
       if (typeof value.folder === "string" && value.folder)
         settings.folder = value.folder;
+      if (validScale(value.scale)) settings.scale = value.scale;
       if (value.language === "en" || value.language === "ru")
         settings.language = value.language;
       if (

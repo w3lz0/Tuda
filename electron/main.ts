@@ -15,9 +15,16 @@ import { fileURLToPath } from "node:url";
 import { mkdir, readFile, copyFile, unlink, readdir } from "node:fs/promises";
 import QRCode from "qrcode";
 import { startReceiver, addresses, type Transfer } from "./server.js";
-import { StateStore, defaults, chooseAddress, copyUnique } from "./storage.js";
 import {
-  APP_ID,
+  StateStore,
+  defaults,
+  chooseAddress,
+  copyUnique,
+  validScale,
+} from "./storage.js";
+import {
+  applicationId,
+  ensureShortcut,
   GITHUB_URL,
   shortcutDetails,
   taskbarDetails,
@@ -166,6 +173,8 @@ function notifyBackground() {
       new Notification({ title: "Tuda", body, icon: appIcon }).show();
   } catch {}
 }
+if (process.platform === "win32")
+  app.setAppUserModelId(applicationId(app.isPackaged));
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
@@ -173,7 +182,28 @@ if (!app.requestSingleInstanceLock()) {
     if (lifecycle) lifecycle.show();
   });
   app.whenReady().then(async () => {
-    app.setAppUserModelId(APP_ID);
+    if (process.platform === "win32" && app.isPackaged) {
+      try {
+        const programs = path.join(
+          app.getPath("appData"),
+          "Microsoft",
+          "Windows",
+          "Start Menu",
+          "Programs",
+        );
+        await mkdir(programs, { recursive: true });
+        ensureShortcut(
+          shell,
+          path.join(programs, "Tuda.lnk"),
+          shortcutDetails(
+            process.execPath,
+            app.getAppPath(),
+            process.execPath,
+            true,
+          ),
+        );
+      } catch {}
+    }
     store = new StateStore(path.join(app.getPath("userData"), "state.json"));
     try {
       const saved = await store.load(app.getPath("downloads"));
@@ -198,14 +228,16 @@ if (!app.requestSingleInstanceLock()) {
       : path.join(app.getAppPath(), "assets/tuda.ico");
     appIcon = nativeImage.createFromBuffer(await readFile(pngPath));
     if (appIcon.isEmpty()) throw new Error("Tuda icon could not be decoded");
+    const windowIcon = process.platform === "win32" ? icoPath : appIcon;
     window = new BrowserWindow({
+      show: false,
       width: 1180,
       height: 820,
       minWidth: 860,
       minHeight: 650,
       backgroundColor: "#171717",
       title: "Tuda",
-      icon: appIcon,
+      icon: windowIcon,
       autoHideMenuBar: true,
       titleBarStyle: "hidden",
       titleBarOverlay: { color: "#171717", symbolColor: "#b9b9b9", height: 50 },
@@ -216,7 +248,7 @@ if (!app.requestSingleInstanceLock()) {
         sandbox: true,
       },
     });
-    window.setIcon(appIcon);
+    window.setIcon(windowIcon);
     if (process.platform === "win32")
       window.setAppDetails(
         taskbarDetails(
@@ -275,7 +307,10 @@ if (!app.requestSingleInstanceLock()) {
           icon,
           app.isPackaged,
         );
-        const destination = path.join(app.getPath("desktop"), "Tuda.lnk");
+        const destination = path.join(
+          app.getPath("desktop"),
+          app.isPackaged ? "Tuda.lnk" : "Tuda Development.lnk",
+        );
         const ok = shell.writeShortcutLink(destination, "create", details);
         if (!ok) return { ok: false, error: "shortcutFailed" };
         const actual = shell.readShortcutLink(destination);
@@ -347,6 +382,7 @@ if (!app.requestSingleInstanceLock()) {
         "backgroundMode",
       ] as const)
         if (typeof input[key] === "boolean") settings[key] = input[key];
+      if (validScale(input.scale)) settings.scale = input.scale;
       if (input.language === "en" || input.language === "ru")
         settings.language = input.language;
       if (
@@ -391,6 +427,7 @@ if (!app.requestSingleInstanceLock()) {
       if (url) clipboard.writeText(url);
     });
     await window.loadFile(path.join(dirname, "../dist/index.html"));
+    window.show();
     try {
       const certPath = process.env.TUDA_TLS_CERT,
         keyPath = process.env.TUDA_TLS_KEY;

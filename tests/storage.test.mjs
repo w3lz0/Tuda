@@ -8,6 +8,7 @@ import {
   defaults,
   chooseAddress,
   copyUnique,
+  validScale,
 } from "../dist-electron/storage.js";
 test("settings survive a new process/store, including preferred address and language", async () => {
   const directory = await mkdtemp(path.join(tmpdir(), "tuda-settings-"));
@@ -15,6 +16,7 @@ test("settings survive a new process/store, including preferred address and lang
   try {
     const first = new StateStore(file);
     const initial = await first.load(directory);
+    assert.equal(initial.settings.scale, 100);
     assert.equal(initial.settings.backgroundMode, true);
     assert.equal(initial.settings.language, "en");
     assert.equal(initial.settings.address, "192.168.1.51");
@@ -27,6 +29,7 @@ test("settings survive a new process/store, including preferred address and lang
       notifications: false,
       reducedMotion: true,
       backgroundMode: false,
+      scale: 137,
     };
     await first.save(settings, [
       {
@@ -76,6 +79,7 @@ test("migrates 0.1 settings and preserves originals when saving a batch with dup
       }),
     );
     const loaded = await new StateStore(file).load(directory);
+    assert.equal(loaded.settings.scale, 100);
     assert.equal(loaded.settings.autoSave, true);
     assert.equal(loaded.settings.language, "en");
     assert.equal(loaded.settings.address, "192.168.1.51");
@@ -88,6 +92,22 @@ test("migrates 0.1 settings and preserves originals when saving a batch with dup
     assert.equal(path.basename(b), "photo (1).jpg");
     assert.equal(await readFile(a, "utf8"), "original");
     assert.equal(await readFile(b, "utf8"), "original");
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("scale rejects invalid persisted values and accepts the full range", async () => {
+  const directory = await mkdtemp(path.join(tmpdir(), "tuda-scale-"));
+  const file = path.join(directory, "state.json");
+  try {
+    for (const scale of [null, "150", 49, 201, 100.5, 50, 100, 137, 150, 200]) {
+      await writeFile(file, JSON.stringify({ settings: { scale } }));
+      const restored = await new StateStore(file).load(directory);
+      assert.equal(restored.settings.scale, validScale(scale) ? scale : 100);
+    }
+    assert.equal(validScale(NaN), false);
+    assert.equal(validScale(Infinity), false);
   } finally {
     await rm(directory, { recursive: true, force: true });
   }

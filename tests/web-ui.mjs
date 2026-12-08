@@ -264,6 +264,52 @@ try {
     "ready",
   );
   await desktop.getByRole("button", { name: "Settings", exact: true }).click();
+  await desktop.locator(".toast").waitFor({ state: "hidden" });
+  const slider = desktop.getByRole("slider", { name: "Interface scale" });
+  assert.equal(await slider.inputValue(), "100");
+  for (const scale of [50, 100, 150, 200]) {
+    await desktop
+      .getByRole("button", { name: `Set scale to ${scale}%`, exact: true })
+      .click();
+    await desktop.waitForFunction(
+      (value) =>
+        document.querySelector("#interface-scale").value === String(value),
+      scale,
+    );
+    assert.equal(
+      await desktop.evaluate(
+        () => getComputedStyle(document.documentElement).zoom,
+      ),
+      String(scale / 100),
+    );
+    await desktop
+      .locator(".scale-row")
+      .evaluate((row) => row.scrollIntoView({ block: "center" }));
+    await desktop.screenshot({ path: path.join(out, `scale-${scale}.png`) });
+  }
+  await desktop.setViewportSize({ width: 860, height: 650 });
+  await desktop
+    .locator(".scale-row")
+    .evaluate((row) => row.scrollIntoView({ block: "center" }));
+  const bounds = await slider.boundingBox();
+  assert.ok(bounds.x >= 0 && bounds.x + bounds.width <= 860);
+  await desktop.screenshot({ path: path.join(out, "scale-200-small.png") });
+  await desktop.setViewportSize({ width: 1180, height: 900 });
+  await slider.focus();
+  await slider.press("Home");
+  await desktop.waitForFunction(
+    () => document.querySelector("#interface-scale").value === "50",
+  );
+  await slider.press("ArrowRight");
+  await desktop.waitForFunction(
+    () => document.querySelector("#interface-scale").value === "51",
+  );
+  await desktop
+    .getByRole("button", { name: "Set scale to 150%", exact: true })
+    .click();
+  await desktop.waitForFunction(
+    () => document.querySelector("#interface-scale").value === "150",
+  );
   await desktop.getByLabel("Display language").selectOption("ru");
   await desktop
     .getByRole("heading", { name: "Всё как удобно тебе." })
@@ -295,6 +341,7 @@ try {
   const restored = await new StateStore(path.join(profile, "state.json")).load(
     "other",
   );
+  assert.equal(restored.settings.scale, 150);
   assert.equal(restored.settings.backgroundMode, false);
   assert.equal(restored.settings.language, "ru");
   assert.equal(restored.settings.address, "192.168.1.51");
@@ -303,6 +350,15 @@ try {
   await desktop.reload();
   await desktop.getByRole("button", { name: "Настройки", exact: true }).click();
   await desktop.getByLabel("Язык интерфейса").waitFor();
+  assert.equal(
+    await desktop
+      .getByRole("slider", { name: "Масштаб интерфейса" })
+      .inputValue(),
+    "150",
+  );
+  await desktop
+    .getByRole("button", { name: "Установить масштаб 100%", exact: true })
+    .click();
   await desktop
     .getByRole("button", { name: "Создать ярлык", exact: true })
     .click();
@@ -317,7 +373,7 @@ try {
   );
   await github.click();
   assert.equal(githubOpens, 1);
-  await desktop.getByText("Tuda v0.3.1", { exact: true }).waitFor();
+  await desktop.getByText("Tuda v0.3.2", { exact: true }).waitFor();
   await desktop.locator(".titlebar img").evaluate((image) => {
     if (!image.complete || !image.naturalWidth) throw Error("Missing app mark");
   });
