@@ -1,3 +1,5 @@
+import { CompanionStore } from "./companion.js";
+import { ResumableStore } from "./resumable.js";
 import http from "node:http";
 import https from "node:https";
 import { randomUUID } from "node:crypto";
@@ -15,7 +17,7 @@ export type Transfer = {
   name: string;
   size: number;
   received: number;
-  status: "receiving" | "ready" | "saved" | "error";
+  status: "receiving" | "paused" | "ready" | "saved" | "error";
   createdAt: number;
   tempPath?: string;
   savedPath?: string;
@@ -64,6 +66,8 @@ export function safeName(input: string) {
 export type ReceiverOptions = {
   directory: string;
   host?: string;
+  port?: number;
+  companion?: CompanionStore;
   phoneHTML: string;
   phoneScript?: string;
   phoneStyle?: string;
@@ -89,10 +93,57 @@ export async function startReceiver(options: ReceiverOptions) {
   const limits = { ...LIMITS, ...options.limits },
     gate = new PairingGate(),
     sockets = new Set<import("node:net").Socket>(),
-    active = new Map<string, { size: number; controller: AbortController }>(),
+    active = new Map<
+      string,
+      { size: number; controller: AbortController; owner: string }
+    >(),
     owners = new Map<string, string>(),
     rates = new Map<string, { at: number; count: number }>();
   const inFlight = new Set<Promise<void>>();
+  const deviceRequests = new Map<http.IncomingMessage, string>();
+  const companion =
+    options.companion ||
+    new CompanionStore(path.join(options.directory, "companion.json"));
+  if (!options.companion) await companion.load();
+  const resumable = new ResumableStore(
+    options.directory,
+    limits,
+    options.checkSpace || requireSpace,
+  );
+  for (const transfer of await resumable.load()) options.onTransfer(transfer);
+  const resumeViews = new Map<
+    string,
+    { transfer: Transfer; timer: ReturnType<typeof setTimeout> }
+  >();
+  function stopResume(id: string) {
+    const view = resumeViews.get(id);
+    if (view) clearTimeout(view.timer);
+    resumeViews.delete(id);
+  }
+  function showPaused(transfer: Transfer) {
+    stopResume(transfer.id);
+    options.onTransfer({ ...transfer, status: "paused" });
+  }
+  function showReceiving(transfer: Transfer) {
+    stopResume(transfer.id);
+    const value: Transfer = {
+      id: transfer.id,
+      name: transfer.name,
+      size: transfer.size,
+      received: transfer.received,
+      createdAt: transfer.createdAt,
+      tempPath: transfer.tempPath,
+      status: "receiving",
+    };
+    const timer = setTimeout(() => {
+      resumeViews.delete(value.id);
+      options.onTransfer({ ...value, status: "paused" });
+    }, 90000);
+    timer.unref();
+    resumeViews.set(value.id, { transfer: value, timer });
+    options.onTransfer(value);
+  }
+  let chunkRequests = 0;
   let closing = false;
   let rebinding: Promise<void> | undefined;
   let port = 0;
@@ -237,7 +288,20 @@ export async function startReceiver(options: ReceiverOptions) {
       }
       let session;
       try {
-        session = gate.request(secret, address);
+        const bytes = await body(req, 4096);
+        const input = bytes.length ? JSON.parse(bytes.toString()) : {};
+        const name =
+          typeof input.deviceName === "string" &&
+          input.deviceName.length <= 80 &&
+          !/[\x00-\x1f]/.test(input.deviceName)
+            ? input.deviceName.trim()
+            : undefined;
+        session = gate.request(
+          secret,
+          address,
+          String(req.headers["user-agent"] || ""),
+          name,
+        );
       } catch {
         fail(
           429,
@@ -265,6 +329,21 @@ export async function startReceiver(options: ReceiverOptions) {
       });
       return;
     }
+    if (req.method === "POST" && url.pathname === "/restore") {
+      if (!rate("pair:" + address, 10)) {
+        fail(429, "Try later.", "Повторите позже.");
+        return;
+      }
+      const id = await companion.restore(secret);
+      if (!id) {
+        fail(401, "Device is not trusted.", "Устройство не доверенное.");
+        return;
+      }
+      const restored = gate.resume(address, id);
+      options.onConnect();
+      reply(res, 200, { session: restored.secret });
+      return;
+    }
     const session = gate.authenticate(secret, address);
     if (!session) {
       fail(
@@ -274,8 +353,25 @@ export async function startReceiver(options: ReceiverOptions) {
       );
       return;
     }
+    if (
+      session.deviceId &&
+      !companion.list().some((d) => d.id === session.deviceId)
+    ) {
+      fail(401, "Device revoked.", "Доверие отозвано.");
+      return;
+    }
     if (req.method === "GET" && url.pathname === "/pairing") {
-      reply(res, 200, { status: session.status });
+      if (session.status === "approved" && !session.deviceId) {
+        session.remembered = await companion.enroll(
+          session.id,
+          session.agent || "",
+          session.deviceName,
+        );
+        session.deviceId = session.remembered.id;
+        changed();
+      }
+      const device = session.remembered;
+      reply(res, 200, { status: session.status, device });
       return;
     }
     if (session.status !== "approved") {
@@ -294,9 +390,148 @@ export async function startReceiver(options: ReceiverOptions) {
       );
       return;
     }
+    const owner = session.deviceId || session.id;
+    deviceRequests.set(req, owner);
+    if (url.pathname === "/notes" && session.deviceId) {
+      if (req.method === "GET") {
+        reply(res, 200, { notes: companion.messages(session.deviceId) });
+        return;
+      }
+      if (req.method === "POST") {
+        const input = JSON.parse((await body(req, 65536)).toString());
+        if (typeof input.text !== "string") throw Error("Invalid text");
+        await companion.send(session.deviceId, input.text, "phone");
+        reply(res, 201, { ok: true });
+        return;
+      }
+    }
+    if (url.pathname === "/uploads" && req.method === "POST") {
+      const input = JSON.parse((await body(req, 98304)).toString());
+      if (
+        typeof input.name !== "string" ||
+        !Number.isSafeInteger(input.modified)
+      )
+        throw Error("Invalid metadata");
+      if (!gate.authenticate(secret, address)) {
+        fail(401, "Session revoked.", "Сессия отозвана.");
+        return;
+      }
+      const upload = await resumable.begin(
+        owner,
+        safeName(input.name),
+        input.size,
+        input.modified,
+        input.sample,
+        [...active.values()].reduce((sum, item) => sum + item.size, 0),
+        [...owners.keys()].filter((id) => !resumable.has(id)).length,
+      );
+      if (!upload.done) showReceiving(upload);
+      reply(res, 200, {
+        id: upload.id,
+        offset: upload.received,
+        done: !!upload.done,
+      });
+      return;
+    }
+    if (url.pathname === "/chunks" && req.method === "POST") {
+      const id = url.searchParams.get("id") || "",
+        offset = Number(url.searchParams.get("offset"));
+      if (!url.searchParams.has("offset") || !Number.isSafeInteger(offset))
+        throw Error("Invalid offset");
+      if (active.size + chunkRequests >= 3) {
+        fail(429, "Uploads busy.", "Передачи заняты.");
+        return;
+      }
+      const current = resumable.get(owner, id);
+      if (current.done) throw Error("Upload completed");
+      chunkRequests++;
+      let success = false;
+      try {
+        showReceiving(current);
+        const bytes = await body(req, 2 * 1024 ** 2);
+        if (!gate.authenticate(secret, address)) {
+          fail(401, "Session revoked.", "Сессия отозвана.");
+          return;
+        }
+        const upload = await resumable.chunk(owner, id, offset, bytes);
+        success = true;
+        reply(res, 200, { offset: upload.received });
+      } finally {
+        chunkRequests--;
+        const transfer: Transfer = {
+          id: current.id,
+          name: current.name,
+          size: current.size,
+          received: current.received,
+          createdAt: current.createdAt,
+          tempPath: current.tempPath,
+          status: success ? "receiving" : "paused",
+        };
+        if (success) showReceiving(transfer);
+        else showPaused(transfer);
+      }
+      return;
+    }
+    if (url.pathname === "/pause" && req.method === "POST") {
+      const upload = resumable.get(owner, url.searchParams.get("id") || "");
+      if (!upload.done)
+        showPaused({
+          id: upload.id,
+          name: upload.name,
+          size: upload.size,
+          received: upload.received,
+          createdAt: upload.createdAt,
+          tempPath: upload.tempPath,
+          status: "paused",
+        });
+      reply(res, 200, { ok: true });
+      return;
+    }
+    if (url.pathname === "/finish" && req.method === "POST") {
+      const id = url.searchParams.get("id") || "";
+      if (resumable.completed(owner, id)) {
+        owners.set(id, owner);
+        reply(res, 201, { id });
+        return;
+      }
+      const pending = resumable.get(owner, id);
+      stopResume(id);
+      options.onTransfer({
+        id: pending.id,
+        name: pending.name,
+        size: pending.size,
+        received: pending.received,
+        createdAt: pending.createdAt,
+        tempPath: pending.tempPath,
+        status: "receiving",
+      });
+      let transfer: Transfer;
+      try {
+        transfer = await resumable.finish(owner, id, options.onComplete);
+      } catch (error) {
+        showPaused({
+          id: pending.id,
+          name: pending.name,
+          size: pending.size,
+          received: pending.received,
+          createdAt: pending.createdAt,
+          tempPath: pending.tempPath,
+          status: "paused",
+        });
+        throw error;
+      }
+      owners.set(transfer.id, owner);
+      options.onTransfer(transfer);
+      reply(res, 201, { id: transfer.id });
+      return;
+    }
     if (req.method === "POST" && url.pathname === "/thumbnail") {
       const id = url.searchParams.get("id") || "";
-      if (owners.get(id) !== session.id) {
+      if (
+        owners.get(id) !== session.id &&
+        owners.get(id) !== owner &&
+        !resumable.completed(owner, id)
+      ) {
         fail(404, "File not found.", "Файл не найден.");
         return;
       }
@@ -316,7 +551,7 @@ export async function startReceiver(options: ReceiverOptions) {
       fail(404, "Not found.", "Не найдено.");
       return;
     }
-    if (active.size >= 3) {
+    if (active.size + chunkRequests >= 3) {
       fail(
         429,
         "Wait for other transfers to finish.",
@@ -347,7 +582,9 @@ export async function startReceiver(options: ReceiverOptions) {
       );
       return;
     }
-    if (owners.size >= limits.records) {
+    if (
+      new Set([...owners.keys(), ...resumable.ids()]).size >= limits.records
+    ) {
       fail(
         429,
         "Session file limit reached. Restart Tuda.",
@@ -367,7 +604,7 @@ export async function startReceiver(options: ReceiverOptions) {
     const filename = transfer.id + ".part";
     transfer.tempPath = path.join(options.directory, filename);
     const controller = new AbortController();
-    active.set(filename, { size, controller });
+    active.set(filename, { size, controller, owner });
     try {
       const occupied = await cacheSize(
         options.directory,
@@ -378,7 +615,8 @@ export async function startReceiver(options: ReceiverOptions) {
         0,
       );
       if (
-        occupied.bytes + reserved > limits.cacheBytes ||
+        occupied.bytes + reserved + resumable.pendingBytes() >
+          limits.cacheBytes ||
         occupied.count + active.size > limits.records
       ) {
         fail(
@@ -388,7 +626,11 @@ export async function startReceiver(options: ReceiverOptions) {
         );
         return;
       }
-      await checkSpace(options.directory, reserved, limits.reserveBytes);
+      await checkSpace(
+        options.directory,
+        reserved + resumable.pendingBytes(),
+        limits.reserveBytes,
+      );
       options.onTransfer({ ...transfer });
       let last = 0,
         nextDiskCheck = 8 * 1024 ** 2;
@@ -446,11 +688,48 @@ export async function startReceiver(options: ReceiverOptions) {
     }
   }
   const listener = (req: http.IncomingMessage, res: http.ServerResponse) => {
-    const work = handle(req, res).catch(() => {
-      reply(res, 400, { error: "Invalid request / Некорректный запрос" });
+    const work = handle(req, res).catch((error: unknown) => {
+      const message = error instanceof Error ? error.message : "";
+      const known: Record<string, [number, string]> = {
+        trustedLimit: [
+          429,
+          "Trusted-device limit reached. Forget a device in Settings. / Достигнут лимит доверенных устройств. Удалите устройство в настройках.",
+        ],
+        "Storage limit": [
+          413,
+          "Temporary storage limit reached. Save or remove files. / Лимит хранилища. Сохраните или удалите файлы.",
+        ],
+        diskFull: [
+          507,
+          "Not enough free disk space. / Недостаточно свободного места.",
+        ],
+        "Upload limit": [
+          429,
+          "Upload limit reached. Clean up history. / Лимит передач. Очистите историю.",
+        ],
+        "Upload busy": [
+          409,
+          "Upload is busy. Retry shortly. / Передача занята. Повторите позже.",
+        ],
+        "Invalid offset or chunk": [
+          409,
+          "Upload offset changed. Resume the file. / Смещение изменилось. Продолжите передачу.",
+        ],
+        "Upload not found": [
+          404,
+          "Upload not found. Select the file again. / Передача не найдена. Выберите файл заново.",
+        ],
+      };
+      const failure = known[message];
+      reply(res, failure?.[0] || 400, {
+        error: failure?.[1] || "Invalid request / Некорректный запрос",
+      });
     });
     inFlight.add(work);
-    void work.finally(() => inFlight.delete(work));
+    void work.finally(() => {
+      inFlight.delete(work);
+      deviceRequests.delete(req);
+    });
   };
   const server = options.tls
     ? https.createServer({ ...options.tls, minVersion: "TLSv1.2" }, listener)
@@ -479,11 +758,12 @@ export async function startReceiver(options: ReceiverOptions) {
         resolve();
       });
     });
-  await listen(host);
+  await listen(host, options.port || 0);
   function rebind(target: string) {
     const operation = async () => {
       if (!isLocalAddress(target)) throw Error("Invalid interface");
-      if (active.size) throw Error("Transfers are active");
+      if (active.size || chunkRequests || resumable.activeCount())
+        throw Error("Transfers are active");
       const previous = host;
       for (const socket of sockets) socket.destroy();
       await new Promise<void>((resolve) => server.close(() => resolve()));
@@ -518,6 +798,23 @@ export async function startReceiver(options: ReceiverOptions) {
       return gate.token;
     },
     pending: () => gate.pending(),
+    async removeUpload(id: string) {
+      await resumable.remove(id);
+      stopResume(id);
+    },
+    async forgetDevice(id: string) {
+      gate.revoke(id);
+      await companion.forget(id);
+      for (const item of active.values())
+        if (item.owner === id) item.controller.abort();
+      for (const [req, owner] of deviceRequests)
+        if (owner === id) req.destroy();
+      await Promise.allSettled([...inFlight]);
+      const removed = await resumable.revoke(id);
+      for (const uploadId of removed) stopResume(uploadId);
+      changed();
+      return removed;
+    },
     approve(id: string, allow: boolean) {
       const result = gate.approve(id, allow);
       changed();
@@ -526,16 +823,20 @@ export async function startReceiver(options: ReceiverOptions) {
     },
     rotate() {
       gate.rotate();
+      for (const view of [...resumeViews.values()]) showPaused(view.transfer);
       for (const item of active.values()) item.controller.abort();
       changed();
     },
     rebind,
     async close() {
       closing = true;
+      for (const view of [...resumeViews.values()]) showPaused(view.transfer);
       for (const item of active.values()) item.controller.abort();
       for (const socket of sockets) socket.destroy();
       await new Promise<void>((resolve) => server.close(() => resolve()));
       await Promise.allSettled([...inFlight]);
+      await resumable.flush();
+      await companion.flush();
     },
   };
 }

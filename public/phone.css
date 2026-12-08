@@ -243,3 +243,9 @@ input {
   letter-spacing: 7px;
   font-variant-numeric: tabular-nums;
 }
+
+.file.has-error .detail {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  color: #f0b5b5;
+}

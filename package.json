@@ -1,23 +1,24 @@
 {
   "name": "tuda",
-  "version": "0.3.2",
+  "version": "0.3.3",
   "description": "С телефона — прямо сюда",
   "author": "Tuda contributors",
   "private": true,
   "type": "module",
   "main": "dist-electron/main.js",
   "scripts": {
-    "dev": "npm run build && electron .",
+    "dev": "npm run setup:electron && npm run build && electron .",
     "build": "tsc --noEmit -p tsconfig.json && tsc -p tsconfig.electron.json && vite build",
-    "start": "electron .",
+    "start": "npm run setup:electron && electron .",
     "test": "npm run build && node --test --test-timeout=20000 tests/*.test.mjs",
-    "pack": "npm run build && electron-builder --win dir && node tests/pack-check.mjs",
-    "dist": "npm run build && electron-builder --win portable",
-    "test:ui": "npm run build && node tests/ui.mjs",
+    "pack": "npm run setup:electron && npm run build && electron-builder --win dir && node tests/pack-check.mjs",
+    "dist": "npm run setup:electron && npm run build && electron-builder --win portable",
+    "test:ui": "npm run setup:electron && npm run build && node tests/ui.mjs",
     "test:web": "npm run build && node tests/web-ui.mjs",
     "format": "prettier --write electron src public tests scripts *.json *.ts *.html *.md",
     "format:check": "prettier --check electron src public tests scripts *.json *.ts *.html *.md",
-    "check:source": "node scripts/check-source.mjs"
+    "check:source": "node scripts/check-source.mjs",
+    "setup:electron": "install-electron"
   },
   "dependencies": {
     "lucide-react": "^0.468.0",
@@ -46,7 +47,7 @@
     "appId": "app.tuda.windows",
     "productName": "Tuda",
     "directories": {
-      "output": "release/0.3.2"
+      "output": "release/0.3.3"
     },
     "files": [
       "dist/**",

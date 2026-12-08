@@ -9,6 +9,8 @@ const archive =
   project.build.directories.output + "/win-unpacked/resources/app.asar";
 for (const name of [
   "dist-electron/main.js",
+  "dist-electron/companion.js",
+  "dist-electron/resumable.js",
   "dist-electron/preload.cjs",
   "dist-electron/server.js",
   "dist-electron/storage.js",

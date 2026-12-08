@@ -14,7 +14,14 @@ try {
   const desktop = await app.firstWindow();
   const errors = [];
   desktop.on("pageerror", (e) => errors.push(e.message));
-  await desktop.getByRole("heading", { name: /From your phone/ }).waitFor();
+  await desktop
+    .getByRole("heading", { name: /From your phone/, level: 1 })
+    .waitFor();
+  const welcome = desktop.getByRole("button", {
+    name: "Continue to Tuda",
+    exact: true,
+  });
+  if (await welcome.isVisible()) await welcome.click();
   await desktop.screenshot({ path: path.join(out, "desktop.png") });
   const state = await desktop.evaluate(() => window.tuda.state());
   assert.ok(state.url);
@@ -103,6 +110,12 @@ try {
   await phone.reload();
   await phone.getByText("Computer connected", { exact: true }).waitFor();
   await desktop.evaluate(() => window.tuda.rotate());
+  await phone.reload();
+  await phone.getByText("Computer connected", { exact: true }).waitFor();
+  await desktop.evaluate(async () => {
+    const state = await window.tuda.state();
+    await window.tuda.forgetDevice(state.devices[0].id);
+  });
   await phone.reload();
   await phone
     .getByText("This link has expired. Scan the QR code again.")

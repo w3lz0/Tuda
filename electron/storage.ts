@@ -10,6 +10,7 @@ export type Settings = {
   notifications: boolean;
   reducedMotion: boolean;
   scale: number;
+  onboardingDone: boolean;
   backgroundMode: boolean;
   language: "en" | "ru";
   address: string;
@@ -21,6 +22,7 @@ export function defaults(folder: string): Settings {
     notifications: true,
     reducedMotion: false,
     scale: 100,
+    onboardingDone: false,
     backgroundMode: true,
     language: "en",
     address: "192.168.1.51",
@@ -46,8 +48,10 @@ export class StateStore {
     try {
       const saved = JSON.parse(await readFile(this.file, "utf8"));
       const value = saved.settings || {};
+      settings.onboardingDone = value.onboardingDone !== false;
       for (const key of [
         "autoSave",
+        "onboardingDone",
         "notifications",
         "reducedMotion",
         "backgroundMode",
@@ -70,7 +74,9 @@ export class StateStore {
               t &&
               typeof t.id === "string" &&
               typeof t.name === "string" &&
-              (t.status === "saved" || t.status === "ready"),
+              (t.status === "saved" ||
+                t.status === "ready" ||
+                t.status === "paused"),
           )
           .map((t: Transfer) => ({ ...t, pendingPresentation: false }));
     } catch (error) {

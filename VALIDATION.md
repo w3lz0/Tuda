@@ -1,49 +1,60 @@
-# Validation: Tuda 0.3.2
+# Validation: Tuda 0.3.3
 
-The checks below are performed during preparation of this release. They are scoped verification, not a claim that every possible vulnerability has been excluded.
+Version 0.3.3 adds resumable uploads, trusted browsers, device management, local connection diagnostics, history search/cleanup, photo grid and first-run guidance. The 0.3.2 Windows taskbar identity (`app.tuda.windows`), isolation, CSP, host/origin checks and legacy upload tests are retained.
 
-Changes from 0.3.1 add a persistent desktop interface scale setting (50–200%, default 100%), labeled stops and version metadata. On Windows, application windows now load the ICO directly, remain hidden until their identity and page are configured, and use the embedded executable icon for packaged taskbar entries and shortcuts. Packaged startup repairs stale Start Menu registration before showing the window; development uses a separate application ID. Receiver and security behavior are unchanged.
+## Automated verification
 
-## Windows taskbar registration
+- `npm test`: TypeScript, production build and 39 Node tests. New coverage includes hash-only trusted credential storage, restart/revocation, device labels and migration of legacy iOS names without credential loss, bounded and scoped text, resumable ownership and offsets, receiver restart with a trusted credential, empty files, idempotent finalization, parallel quota reservations, partial cleanup and retention of completed originals.
+- `npm run test:web`: production React and phone pages against the actual receiver with adapted desktop IPC/dialogs. Covers onboarding, phone approval, block uploads, original byte preservation, previews, selective save, history search/photo grid, reconnection without approval, device rename, diagnostics, scale, EN/RU and credential revocation. UI cleanup verifies removal of desktop and phone text controls and non-overlapping storage/rename controls at 100% and 200% in a minimum-sized window. Device-forget confirmation buttons are checked in Russian and at 200% scale, including cancellation that keeps trust and confirmation that revokes it.
+- `npm run check:source`: own-source comment check.
+- `npm run format:check`: Prettier.
+- `npm run pack`: executable, required resources, preload API and every embedded executable icon frame checked against the source ICO.
 
-A stale Start Menu shortcut with `app.tuda.desktop`, no explicit icon and a removed executable target can make Windows associate Tuda with a generic file icon. Packaged startup now creates or repairs `Programs/Tuda.lnk` to point to the current executable and its embedded icon before creating the window. The stable application ID is now `app.tuda.windows`, replacing the legacy `app.tuda.desktop` taskbar group. Development runs use `app.tuda.windows.development` and a separate desktop shortcut name. Tests cover a missing shortcut, stale target/icon, application relocation, registration write failure and leaving a correct shortcut untouched.
+## Final results
 
-The Windows comparison test used the same executable icon and hidden-titlebar styling. The user confirmed that a fresh taskbar application ID showed the Tuda logo; switching the test window to the legacy `app.tuda.desktop` identity reproduced the generic file icon. Repairing the old shortcut alone did not resolve that association. The replacement ID is stable across future versions and does not change application settings or transfer history paths. After launching the final packaged build from its normal application folder, the user confirmed that the main Tuda taskbar button displayed the correct logo. The Start Menu shortcut was also checked to contain the current executable path, its icon and `app.tuda.windows`.
+- TypeScript and production build: passed.
+- 39 Node tests: passed.
+- Production browser workflow: passed.
+- Own-source comment check: passed, 29 files and 0 comments.
+- Prettier formatting: passed.
+- Windows packaging and resource checks: passed.
+- Runtime audit: 0 known vulnerabilities. Installation audit: 11 moderate development toolchain findings, unchanged from the baseline.
+- Native Electron UI automation: attempted, but the process failed to launch in the isolated Windows environment. Native dialogs/clipboard/tray and real Android/iPhone behavior remain manual checks.
+  Browser tests do not validate native Windows dialogs, clipboard, firewall policy, taskbar or tray behavior. Node tests use synthetic files and do not replace real Android/iPhone tests.
 
-## Results for 0.3.2
+## Security and dependency boundaries
 
-- `npm test`: passed, including TypeScript, production build and 24 Node tests.
-- `npm run test:web`: passed, including 50%, 100%, 150% and 200% stops, keyboard adjustment, scale persistence and slider accessibility at the minimum window size with 200% scale.
-- `npm run check:source`: passed, no source comments.
-- `npm run format:check`: passed.
-- `npm audit --omit=dev`: 0 vulnerabilities; installation audit still reports 11 moderate development dependency findings.
-- `npm run test:ui`: attempted; Electron could not launch in the isolated Windows environment. The final packaged taskbar icon was verified on the user’s Windows desktop; the rest of the automated native workflow remains unverified.
-- `npm run pack`: passed; `release/0.3.2/win-unpacked/Tuda.exe` built, packaged entry point, receiver, preload bridge and required assets verified.
+HTTP remains unencrypted and intended only for a trusted private network. Trusted credentials persist until forgotten, whereas live sessions remain IP-bound and expire. QR reset does not delete remembered devices; use Settings to revoke trust. Device names/OS/model metadata are not authenticated hardware identity. A browser may hide exact details.
 
-## Automated checks
+The legacy upload path still removes failed partials. The resumable path deliberately keeps acknowledged blocks: interrupted uploads older than 24 hours are discarded at receiver startup; completed unsaved originals are not expired. Reselect the same unchanged file after a browser reload. Resume matching uses metadata and first/last samples, not a full-file checksum.
 
-- TypeScript checks for the renderer and Electron code.
-- Twenty-four Node tests covering malformed request survival, desktop approval, invitation misuse, Host and Origin checks, cross-site requests, byte preservation, empty files, sanitization, credential rotation, quota rejection, cleanup, IP-bound session expiry, static-resource CSP, private address restrictions, settings migration, safe batch naming, tray lifecycle, real background upload, taskbar metadata, TLS certificate verification and interface rebinding.
-- Production browser workflow: QR invitation, matching pairing code, desktop approval, photo preview, two file transfers, selective saving with byte comparison, English/Russian, settings persistence, shortcut/GitHub API wiring, revocation and absence of the removed orb animation.
-- Packaged entry point, preload API and required assets, including external Windows icon files, byte comparison of every embedded executable icon frame against the source ICO, and phone script/style resources.
-- Own-source comment check and Prettier formatting check.
+The repeated runtime audit contains 0 findings; installation audit reports 11 moderate development packaging findings. No breaking dependency override or security bypass is used.
 
-The background test uses a window adapter and the actual HTTP receiver. The browser test uses adapted desktop IPC and native dialogs. Native Electron taskbar, tray, notifications and operating-system dialogs require additional manual verification on a normal Windows desktop; the isolated development environment does not provide that validation.
+## Manual release checks
 
-## Dependency audit
-
-The checked `npm audit --omit=dev` report contains 0 vulnerabilities. The full audit contains 11 moderate findings inherited through the development packaging chain: glob/minimatch and packages depending on them, including Electron builder components.
-
-These tools are not the application's HTTP receiver or renderer dependencies. They remain relevant to release engineering: only build reviewed source in a trusted environment. The lockfile is committed. A breaking downgrade suggested by npm was not applied without compatibility verification.
-
-The installed Electron package is 45.6.1. Dependency databases and releases change; repeat audits before future publication.
-
-## Manual publication steps
-
-- Review the release ZIP, README and documented HTTP limitation.
-- Test pairing and file reception on actual Android and iPhone browsers.
-- Test close-to-tray, explicit Quit, notifications, shortcuts and taskbar icons on Windows.
-- Choose the project license and enable private security reporting on GitHub.
-- Publish the Windows ZIP as a release asset, with its SHA-256 checksum. Upload source files to the repository separately.
+- Test pairing, trusted reconnect and partial resume on actual Android and iPhone browsers, including backgrounding and Wi-Fi interruption.
+- Test native save and cleanup confirmations, clipboard, tray, explicit Quit, notifications and the taskbar icon on Windows.
+- Verify exact model fallback/rename on browsers with reduced user agents.
+- Review HTTP limitations and the persistent-trust revocation control.
+- Choose a project license, check private vulnerability reporting and publish checksums with the Windows ZIP.
 
 No GitHub publication or account setting was changed while preparing this release.
+
+## iPhone upload regression checks
+
+The phone sends memory-backed Uint8Array blocks after bounded FileReader reads rather than posting native File/Blob slices. It keeps the picker value while files are pending. Acknowledged blocks remain active between requests; the desktop shows Paused only on an explicit pause/error or after 90 seconds of inactivity. Finalization displays a finishing state. Optional thumbnails do not block receipt or later files.
+
+Six phone-script tests cover exact bytes across multiple 1 MiB blocks, lost chunk/finalization replies, hung fetch, hung response JSON, unreadable file timeout before registration, per-file batch failure, an indefinitely pending optional thumbnail and empty files. A receiver test verifies active/paused/final states and authorization of the pause endpoint.
+
+The production browser test uses two valid PNG fixtures larger than 2 MiB, injects a stalled native Blob transport, drops successful chunk/finalization replies and stalls optional image decoding. The receiver's saved bytes are compared with the originals. This runs Chromium with a mobile user agent; it does not prove behavior on the user's actual Safari device. The user subsequently reported that the updated build worked in Safari after waiting for a temporary request-rate limit to expire. This is a manual user report, not automated Safari coverage. The receiver still enforces 300 requests per client address per minute.
+
+## Release archive verification: 2026-12-09
+
+- Extracted the source ZIP into an isolated folder and installed dependencies with `npm ci` using its lockfile.
+- Found and corrected a clean-install prerequisite: Electron 45 does not download its binary during dependency installation. Development, start, packaging and native UI test commands now invoke the locked Electron installer explicitly; an existing installation is reused.
+- Repeated all 39 Node tests from the isolated source folder: passed. TypeScript, Vite, the production browser workflow, formatting and the source-comment check also passed.
+- Packaged Windows x64 from the isolated source installation and passed entry point, resources, preload API and embedded icon-frame checks. The installer cache was placed inside the writable workspace for this sandboxed verification.
+- Repeated dependency audits: 0 runtime findings; 11 moderate development-tool findings, with no high or critical findings.
+- Release ZIP checks include CRC validation, complete file manifests, byte comparison against the source/build, exclusion of temporary files and private-key files, and SHA-256 checksums. The source archive includes the lockfile, tests and documentation; it excludes dependencies and generated output. The Windows archive includes the complete unpacked application and documentation.
+
+These checks do not replace the remaining manual Windows/phone checks listed above. The Windows executable is unsigned. No GitHub publication was performed.

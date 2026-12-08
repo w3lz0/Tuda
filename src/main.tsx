@@ -24,13 +24,21 @@ import {
   MoreHorizontal,
 } from "lucide-react";
 import "./style.css";
+import {
+  Devices,
+  Diagnostics,
+  Welcome,
+  type CompanionAPI,
+  type DeviceInfo,
+  type NoteInfo,
+} from "./features";
 type Transfer = {
   id: string;
   name: string;
   size: number;
   received: number;
   createdAt: number;
-  status: "receiving" | "ready" | "saved" | "error";
+  status: "receiving" | "paused" | "ready" | "saved" | "error";
   savedPath?: string;
   error?: string;
   preview?: string;
@@ -52,13 +60,16 @@ type State = {
     notifications: boolean;
     reducedMotion: boolean;
     scale: number;
+    onboardingDone?: boolean;
     backgroundMode: boolean;
     language: "en" | "ru";
     address: string;
   };
   transfers: Transfer[];
+  devices?: DeviceInfo[];
+  notes?: NoteInfo[];
 };
-type API = {
+type API = CompanionAPI & {
   approvePairing: (id: string, allow: boolean) => Promise<boolean>;
   state: () => Promise<State>;
   save: (id: string) => Promise<{ ok: boolean; error?: string }>;
@@ -94,6 +105,11 @@ function FileIcon({ name }: { name: string }) {
 }
 function App() {
   const [state, setState] = useState<State>();
+  const [search, setSearch] = useState("");
+  const [filter, setFilter] = useState("all");
+  const [age, setAge] = useState("all");
+  const [grid, setGrid] = useState(false);
+  const [cleanupDays, setCleanupDays] = useState(7);
   const [page, setPage] = useState("receive");
   const [help, setHelp] = useState(false);
   const [toast, setToast] = useState("");
@@ -142,42 +158,56 @@ function App() {
   }, []);
   const visible =
     state?.transfers.filter(
-      (f) => !f.pendingPresentation || f.status === "error",
+      (f) =>
+        (!f.pendingPresentation || f.status === "error") &&
+        (page !== "history" ||
+          (f.name.toLocaleLowerCase().includes(search.toLocaleLowerCase()) &&
+            (filter === "all" ||
+              (filter === "photos"
+                ? /\.(png|jpe?g|gif|webp|heic|heif|avif)$/i.test(f.name)
+                : f.status === filter)) &&
+            (age === "all" ||
+              f.createdAt >= Date.now() - Number(age) * 86400000))),
     ) || [];
   const ready = visible.filter((f) => f.status === "ready");
   const chosen = ready.filter((f) => selected.has(f.id));
   const errorText = (code?: string) =>
-    code === "trayFailed"
+    code === "trustLoad"
       ? t(
-          "The tray icon could not be created. Closing Tuda will exit the application.",
-          "Не удалось создать значок трея. Закрытие окна завершит работу Tuda.",
+          "Could not read trusted devices. Reception is stopped; stored credentials were not overwritten.",
+          "Не удалось прочитать доверенные устройства. Приём остановлен; сохранённые ключи не перезаписаны.",
         )
-      : code === "receiveFailed"
+      : code === "trayFailed"
         ? t(
-            "Transfer interrupted or disk full. Please send the file again.",
-            "Передача прервалась или закончилось место на диске. Отправьте файл ещё раз.",
+            "The tray icon could not be created. Closing Tuda will exit the application.",
+            "Не удалось создать значок трея. Закрытие окна завершит работу Tuda.",
           )
-        : code === "autoSaveFailed"
+        : code === "receiveFailed"
           ? t(
-              "Auto-save failed. Save this file manually.",
-              "Автосохранение не удалось. Сохраните файл вручную.",
+              "Transfer interrupted or disk full. Please send the file again.",
+              "Передача прервалась или закончилось место на диске. Отправьте файл ещё раз.",
             )
-          : code === "settingsLoad"
+          : code === "autoSaveFailed"
             ? t(
-                "Could not restore settings. Defaults are being used.",
-                "Не удалось восстановить настройки. Используются настройки по умолчанию.",
+                "Auto-save failed. Save this file manually.",
+                "Автосохранение не удалось. Сохраните файл вручную.",
               )
-            : code === "serverFailed"
+            : code === "settingsLoad"
               ? t(
-                  "Could not start the receiver. Restart Tuda.",
-                  "Не удалось запустить приём. Перезапустите Tuda.",
+                  "Could not restore settings. Defaults are being used.",
+                  "Не удалось восстановить настройки. Используются настройки по умолчанию.",
                 )
-              : code === "saveFailed"
+              : code === "serverFailed"
                 ? t(
-                    "Could not save the file. Check free disk space and folder access.",
-                    "Не удалось сохранить файл. Проверьте место на диске и доступ к папке.",
+                    "Could not start the receiver. Restart Tuda.",
+                    "Не удалось запустить приём. Перезапустите Tuda.",
                   )
-                : code;
+                : code === "saveFailed"
+                  ? t(
+                      "Could not save the file. Check free disk space and folder access.",
+                      "Не удалось сохранить файл. Проверьте место на диске и доступ к папке.",
+                    )
+                  : code;
   async function action(fn: () => Promise<unknown>) {
     try {
       await fn();
@@ -267,12 +297,19 @@ function App() {
             {size(file.size)}
             <span>·</span>
             {file.status === "receiving"
-              ? `${t("Receiving", "Принимаем")} · ${Math.floor(progress)}%`
-              : file.status === "saved"
-                ? t("Saved", "Сохранён")
-                : file.status === "ready"
-                  ? t("Ready to save", "Готов к сохранению")
-                  : t("Transfer interrupted", "Передача прервалась")}
+              ? file.size > 0 && file.received >= file.size
+                ? t("Finishing…", "Завершаем…")
+                : `${t("Receiving", "Принимаем")} · ${Math.floor(progress)}%`
+              : file.status === "paused"
+                ? t(
+                    "Paused · tap Send on your phone to resume",
+                    "Приостановлено · нажми «Отправить» на телефоне для продолжения",
+                  )
+                : file.status === "saved"
+                  ? t("Saved", "Сохранён")
+                  : file.status === "ready"
+                    ? t("Ready to save", "Готов к сохранению")
+                    : t("Transfer interrupted", "Передача прервалась")}
           </div>
           {file.status === "receiving" && (
             <div className="progress">
@@ -312,7 +349,7 @@ function App() {
               className="icon-button subtle"
               title={t("Remove from list", "Убрать из списка")}
               onClick={() =>
-                file.status === "ready"
+                file.status === "ready" || file.status === "paused"
                   ? setConfirm(file)
                   : action(() => window.tuda.remove(file.id))
               }
@@ -591,9 +628,12 @@ function App() {
                     <ChevronRight size={14} />
                   </button>
                 </div>
+
                 {selectionBar}
                 {visible.length ? (
-                  <div className="file-list">{visible.map(card)}</div>
+                  <div className={`file-list ${grid ? "photo-grid" : ""}`}>
+                    {visible.map(card)}
+                  </div>
                 ) : (
                   <div className="empty-inbox">
                     <div className="empty-icon">
@@ -635,9 +675,66 @@ function App() {
                     "Полученные файлы и то, что уже сохранено на компьютере.",
                   )}
                 </p>
+                {page === "history" && (
+                  <div className="history-tools">
+                    <input
+                      aria-label={t("Search files", "Поиск файлов")}
+                      placeholder={t(
+                        "Search by file name…",
+                        "Поиск по имени файла…",
+                      )}
+                      value={search}
+                      onChange={(e) => setSearch(e.target.value)}
+                    />
+                    <select
+                      aria-label={t("File filter", "Фильтр файлов")}
+                      value={filter}
+                      onChange={(e) => setFilter(e.target.value)}
+                    >
+                      <option value="all">{t("All files", "Все файлы")}</option>
+                      <option value="photos">
+                        {t("Photos", "Фотографии")}
+                      </option>
+                      <option value="ready">
+                        {t("Unsaved", "Несохранённые")}
+                      </option>
+                      <option value="saved">{t("Saved", "Сохранённые")}</option>
+                      <option value="paused">
+                        {t("Paused", "Приостановленные")}
+                      </option>
+                    </select>
+                    <select
+                      aria-label={t("Date filter", "Фильтр по дате")}
+                      value={age}
+                      onChange={(e) => setAge(e.target.value)}
+                    >
+                      <option value="all">{t("All dates", "Все даты")}</option>
+                      <option value="1">
+                        {t("Last day", "Последние сутки")}
+                      </option>
+                      <option value="7">
+                        {t("Last 7 days", "Последние 7 дней")}
+                      </option>
+                      <option value="30">
+                        {t("Last 30 days", "Последние 30 дней")}
+                      </option>
+                    </select>
+                    <button
+                      className="small-button"
+                      aria-pressed={grid}
+                      onClick={() => setGrid(!grid)}
+                    >
+                      {grid
+                        ? t("List view", "Список")
+                        : t("Photo grid", "Сетка фото")}
+                    </button>
+                  </div>
+                )}
                 {selectionBar}
                 {visible.length ? (
-                  <div className="file-list">{visible.map(card)}</div>
+                  <div className={`file-list ${grid ? "photo-grid" : ""}`}>
+                    {visible.map(card)}
+                  </div>
                 ) : (
                   <div className="history-empty">
                     <Clock3 size={36} />
@@ -932,8 +1029,73 @@ function App() {
                     )}
                   </p>
                 </div>
+                <Devices t={t} devices={state.devices || []} />
+                <Diagnostics t={t} />
+                <section className="feature-panel storage-panel">
+                  <h3>{t("Storage and history", "Хранилище и история")}</h3>
+                  <p className="storage-summary">
+                    <span>
+                      {t("Unsaved originals", "Несохранённые оригиналы")}
+                    </span>
+                    <strong>
+                      {size(
+                        state.transfers
+                          .filter((f) => f.status !== "saved")
+                          .reduce(
+                            (n, f) =>
+                              n +
+                              (Number.isFinite(f.received) ? f.received : 0),
+                            0,
+                          ),
+                      )}
+                    </strong>
+                  </p>
+                  <div className="storage-controls">
+                    <div className="storage-age">
+                      <label htmlFor="cleanup-age">
+                        {t("Entries to remove", "Какие записи удалить")}
+                      </label>
+                      <select
+                        id="cleanup-age"
+                        aria-label={t(
+                          "Cleanup age",
+                          "Возраст записей для очистки",
+                        )}
+                        value={cleanupDays}
+                        onChange={(e) => setCleanupDays(Number(e.target.value))}
+                      >
+                        <option value={7}>
+                          {t("Older than 7 days", "Старше 7 дней")}
+                        </option>
+                        <option value={30}>
+                          {t("Older than 30 days", "Старше 30 дней")}
+                        </option>
+                        <option value={0}>
+                          {t(
+                            "All completed and paused entries",
+                            "Все завершённые и приостановленные записи",
+                          )}
+                        </option>
+                      </select>
+                    </div>
+                    <button
+                      className="small-button"
+                      onClick={() =>
+                        action(() => window.tuda.cleanup(cleanupDays))
+                      }
+                    >
+                      {t("Review cleanup…", "Очистить…")}
+                    </button>
+                  </div>
+                  <p className="muted-copy">
+                    {t(
+                      "A confirmation appears before removing unsaved files. Saved files on disk are kept.",
+                      "Перед удалением несохранённых файлов появится подтверждение. Сохранённые файлы на диске останутся.",
+                    )}
+                  </p>
+                </section>
                 <footer className="settings-about">
-                  <span>Tuda v0.3.2</span>
+                  <span>Tuda v0.3.3</span>
                   <a
                     href="https://github.com/w3lz0/Tuda"
                     onClick={(event) => {
@@ -960,8 +1122,8 @@ function App() {
             <h2>{t("Is this your phone?", "Это твой телефон?")}</h2>
             <p>
               {t(
-                "Check that this code matches the one on your phone. Only approve a device you recognize.",
-                "Сверь код с экраном телефона. Разрешай подключение только своего устройства.",
+                "Check that this code matches the one on your phone. Only approve a device you recognize. This browser will be remembered until removed from Trusted devices in Settings.",
+                "Сверь код с экраном телефона. Разрешай подключение только своего устройства. Браузер останется доверенным, пока ты не удалишь его в настройках.",
               )}
             </p>
             <div className="pairing-code">{state.pairings[0].code}</div>
@@ -990,6 +1152,13 @@ function App() {
             </div>
           </section>
         </div>
+      )}
+      {state && !state.starting && state.settings.onboardingDone === false && (
+        <Welcome
+          t={t}
+          folder={state.settings.folder}
+          onDone={() => window.tuda.settings({ onboardingDone: true })}
+        />
       )}
       {toast && (
         <div className="toast" role="status">
@@ -1048,6 +1217,7 @@ function App() {
                 )}
               </li>
             </ol>
+            <Diagnostics t={t} />
             <div className="help-note">
               {t(
                 "Page won’t open? Check your network address, VPN local-network access and Windows private-network firewall permission. Guest Wi-Fi may isolate devices.",

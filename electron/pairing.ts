@@ -12,6 +12,10 @@ export type PairingRequest = {
 };
 type Session = PairingRequest & {
   secret: string;
+  deviceId?: string;
+  remembered?: { id: string; secret: string };
+  agent?: string;
+  deviceName?: string;
   status: "pending" | "approved" | "rejected";
   expiresAt: number;
 };
@@ -38,11 +42,13 @@ export class PairingGate {
     for (const [id, session] of this.sessions)
       if (session.expiresAt <= this.now()) this.sessions.delete(id);
   }
-  request(secret: string, address: string) {
+  request(secret: string, address: string, agent = "", deviceName?: string) {
     this.prune();
     if (!equals(secret, this.token)) return undefined;
     if (this.sessions.size >= 8) throw Error("pairingLimit");
     const session: Session = {
+      agent: agent.slice(0, 256),
+      deviceName,
       id: randomUUID(),
       code: String(randomInt(100000, 1000000)),
       address,
@@ -68,6 +74,33 @@ export class PairingGate {
     session.status = allow ? "approved" : "rejected";
     session.expiresAt = this.now() + (allow ? 28800000 : 30000);
     return true;
+  }
+  resume(address: string, deviceId: string) {
+    this.prune();
+    const existing = [...this.sessions.values()].find(
+      (s) =>
+        s.deviceId === deviceId &&
+        s.address === address &&
+        s.status === "approved",
+    );
+    if (existing) return existing;
+    if (this.sessions.size >= 8) throw Error("pairingLimit");
+    const session: Session = {
+      id: randomUUID(),
+      code: "",
+      address,
+      deviceId,
+      createdAt: this.now(),
+      secret: randomBytes(32).toString("hex"),
+      status: "approved",
+      expiresAt: this.now() + 28800000,
+    };
+    this.sessions.set(session.id, session);
+    return session;
+  }
+  revoke(deviceId: string) {
+    for (const [id, s] of this.sessions)
+      if (s.deviceId === deviceId) this.sessions.delete(id);
   }
   pending() {
     this.prune();

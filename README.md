@@ -8,7 +8,7 @@
 
 Tuda receives files from a phone browser on a Windows computer over a local network. No phone app, account or cloud storage is required. Photos and other files keep their original bytes.
 
-Version **0.3.2** adds a persistent desktop interface scale setting from 50% to 200%, with quick stops at 50%, 100%, 150% and 200% (default 100%). It retains the security hardening introduced in 0.3.0 and the project link introduced in 0.3.1. It is an early release, not an independently audited security product.
+Version **0.3.3** adds resumable uploads, trusted browsers, connection diagnostics, history search and cleanup, a photo grid and first-run guidance. The interface scale and Windows taskbar fixes from 0.3.2 are retained. It is an early release, not an independently audited security product.
 
 ![Tuda desktop interface with incoming files](assets/screenshots/tuda-desktop.png)
 
@@ -46,7 +46,11 @@ Desktop shortcuts point to the current executable. Recreate a shortcut if the ex
 
 For an untrusted network, use the HTTPS configuration below with a certificate already trusted by the phone, or do not use Tuda on that network. Do not expose the receiver through router port forwarding or a public tunnel.
 
-Approval sessions are bound to the client's address, expire after eight hours and disappear when Tuda restarts or the QR code is reset. A pairing request expires after two minutes. QR invitations rotate after ten minutes. Resetting the QR code also revokes approved devices and interrupts their active uploads.
+New browsers require a QR invitation and matching-code approval. Approval remembers that browser as a trusted device until removed in Settings. A random 256-bit browser credential is stored in its local storage; only its SHA-256 digest is saved on the computer. Current sessions remain IP-bound and expire after eight hours. A trusted browser can obtain a new session without another approval, including after a computer restart. Clearing browser data or changing browser removes access to the browser credential and requires approval again.
+
+A pairing request expires after two minutes and QR invitations rotate after ten minutes. Resetting the QR code invalidates current sessions and cancels legacy streaming uploads; trusted-device credentials remain valid and resumable uploads keep acknowledged blocks. To revoke a remembered browser, use **Settings → Trusted devices → Forget**. This invalidates its sessions and credential and removes its unfinished resumable uploads.
+
+The desktop receiver now uses port **47831** so a saved phone page keeps the same origin after a restart. If the computer's IP address changes, scan the new QR code. Browser storage is scoped to the page origin, so the new address may require desktop approval again. A port conflict stops receiver startup rather than silently changing the saved origin.
 
 Received files are not executed or opened automatically. Tuda is not an antivirus. Only open files from sources you trust.
 
@@ -73,6 +77,17 @@ Limits are enforced on the computer. Rejected and interrupted uploads are cleane
 Unsaved originals stay in the local application data directory until saved or removed. Removing a saved entry from history does not delete the saved file. Batch saving avoids overwriting existing names by adding numeric suffixes.
 
 Previews depend on the phone browser's image support. HEIC/HEIF may show a generic file icon. Files larger than 32 MiB and images larger than 32 megapixels skip thumbnail creation but can still be transferred within the file-size limit.
+
+## Features in 0.3.3
+
+- **Resume uploads:** files are read into bounded memory buffers and sent in acknowledged blocks of up to 1 MiB (the receiver retains its 2 MiB block limit). This avoids sending a native Safari File/Blob as the binary request body. File reads and ordinary requests have a 30-second timeout; finalization has a 120-second timeout. Metadata, blocks and finalization can be retried up to three times, reconciling the acknowledged server offset. A failed file no longer prevents later files from being sent. Optional thumbnail decoding/encoding and upload are bounded to five seconds each and never delay completion. If retries are exhausted, tap Send again; after a browser reload, reselect the same unchanged file. Files are matched by name, size, last-modified time and a digest of first/last samples. This is a resume identity check, not an end-to-end file checksum. Partial uploads persist across receiver restarts for the same trusted browser; incomplete uploads older than 24 hours are discarded on receiver startup. Completed unsaved originals do not expire.
+- **Trusted devices:** up to eight remembered browsers, first approval, last authentication and session count. Names can be edited. OS/model details depend on browser reporting. iPhone and iPad names deliberately omit the reported iOS version because browsers may report a frozen or inaccurate value. Old automatic iOS names are cleaned without changing device credentials; custom names are preserved. Tuda does not invent an iPhone or Samsung model. Browser client hints are used when available.
+- **Desktop navigation:** the Text and links controls have been removed from both the desktop and phone page. Existing local text history is retained.
+- **Connection check:** checks this computer's receiver response, selected interface and free space; provides network/VPN/firewall steps. It cannot prove phone reachability, guest-network isolation or a VPN/firewall rule from the computer alone. HTTPS self-check uses certificate verification; a phone-trusted private CA may not be trusted by Node.js.
+- **History and photos:** search by name, status/photo/date filters, list or photo grid, preview and multiple selection. Settings show unsaved storage and offer confirmed cleanup after 7/30 days or all inactive entries. Saved destination files are kept.
+- **First run:** shows private-network guidance, pairing instructions and save-folder selection. Existing configurations skip this introduction; it can be reviewed using How it works.
+
+Persistent browser credentials can also be stolen by an attacker intercepting HTTP. Remember devices only on a trusted network; HTTPS with a phone-trusted certificate remains necessary on an untrusted network. A forgotten browser needs desktop approval again even if it still knows an old invitation.
 
 ## Optional HTTPS
 
@@ -102,7 +117,9 @@ npm run format:check
 npm run pack
 ```
 
-`dev` builds and launches Electron. Restart it after editing source files. `pack` produces `release/0.3.2/win-unpacked/Tuda.exe` and checks packaged assets and the preload bridge. The application is unsigned; there is no code-signing certificate included.
+`dev`, `start`, `pack`, `dist` and `test:ui` first run the Electron binary installer from the locked dependency. It reuses an existing installation or downloads and verifies the required binary; initial setup needs network access. Run `npm run setup:electron` separately if needed.
+
+`dev` builds and launches Electron. Restart it after editing source files. `pack` produces `release/0.3.3/win-unpacked/Tuda.exe` and checks packaged assets and the preload bridge. The application is unsigned; there is no code-signing certificate included.
 
 `test:web` uses an installed Google Chrome at its standard Windows path. It runs the production React and phone pages against the actual receiver; desktop dialogs and IPC are adapted. `test:ui` targets an actual Electron instance and requires an environment able to launch Electron's Windows sandbox.
 

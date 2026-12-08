@@ -46,6 +46,22 @@ const strings = {
   received: ["Received safely", "Надёжно получен"],
   done: ["On your computer", "Уже на компьютере"],
   remove: ["Remove ", "Убрать "],
+  preparing: ["Reading file…", "Читаем файл…"],
+  uploading: ["Sending…", "Отправляем…"],
+  finalizing: ["Finishing…", "Завершаем…"],
+  retrying: [
+    "Connection interrupted. Resuming…",
+    "Связь прервалась. Продолжаем…",
+  ],
+  unreadable: [
+    "Safari could not read this file. Remove it from the list, save the original on your phone and select it again.",
+    "Safari не смог прочитать файл. Убери его из списка, сохрани оригинал на телефоне и выбери заново.",
+  ],
+  timeout: [
+    "The request timed out. Check the connection and tap Send to resume.",
+    "Время ожидания истекло. Проверь подключение и нажми «Отправить», чтобы продолжить.",
+  ],
+
   network: [
     "Connection lost. Check Wi-Fi and try again.",
     "Связь потеряна. Проверь Wi-Fi и повтори отправку.",
@@ -126,7 +142,7 @@ function render() {
   $("list").replaceChildren();
   queue.forEach((item) => {
     const row = document.createElement("div");
-    row.className = "file";
+    row.className = "file" + (item.error ? " has-error" : "");
     if (item.preview) {
       const image = document.createElement("img");
       image.className = "thumb";
@@ -148,11 +164,17 @@ function render() {
       size(item.file.size) +
       (item.done
         ? " · " + t("done")
-        : item.serverId
-          ? " · " + t("received")
-          : item.progress != null
-            ? " · " + item.progress + "%"
-            : "");
+        : item.error
+          ? " · " + item.error
+          : item.stage
+            ? " · " +
+              t(item.stage) +
+              (item.progress != null ? " · " + item.progress + "%" : "")
+            : item.serverId
+              ? " · " + t("received")
+              : item.progress != null
+                ? " · " + item.progress + "%"
+                : "");
     info.append(name, detail);
     if (item.progress != null && !item.serverId) {
       const track = document.createElement("div");
@@ -171,6 +193,7 @@ function render() {
       remove.onclick = () => {
         if (item.preview) URL.revokeObjectURL(item.preview);
         queue = queue.filter((x) => x.id !== item.id);
+        if (!queue.length) $("files").value = "";
         render();
       };
       row.append(remove);
@@ -187,7 +210,10 @@ function symbol() {
   icon.textContent = "↗";
   return icon;
 }
-$("choose").onclick = () => $("files").click();
+$("choose").onclick = () => {
+  if (queue.every((item) => item.done)) $("files").value = "";
+  $("files").click();
+};
 $("files").onchange = () => {
   for (const file of [...$("files").files].slice(
     0,
@@ -203,58 +229,226 @@ $("files").onchange = () => {
           ? URL.createObjectURL(file)
           : null,
     });
-  $("files").value = "";
   message("");
   render();
 };
-function upload(item) {
+const CHUNK_BYTES = 1024 * 1024;
+function transferError(key, code = key) {
+  const error = new Error(t(key));
+  error.code = code;
+  return error;
+}
+async function bounded(promise, milliseconds, key) {
+  let timer;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise((_, reject) => {
+        timer = setTimeout(() => reject(transferError(key)), milliseconds);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+function readFileBytes(blob) {
   return new Promise((resolve, reject) => {
-    const xhr = new XMLHttpRequest();
-    xhr.open("POST", "/upload");
-    for (const [key, value] of Object.entries(headers()))
-      xhr.setRequestHeader(key, value);
-    xhr.setRequestHeader("X-File-Name", encodeURIComponent(item.file.name));
-    xhr.setRequestHeader("Content-Type", "application/octet-stream");
-    xhr.upload.onprogress = (e) => {
-      item.progress = e.lengthComputable
-        ? Math.floor((e.loaded / e.total) * 100)
-        : 0;
-      render();
+    const reader = new FileReader();
+    let timer;
+    const fail = () => {
+      clearTimeout(timer);
+      reject(transferError("unreadable"));
     };
-    xhr.onload = () => {
-      let body = {};
-      try {
-        body = JSON.parse(xhr.responseText);
-      } catch {}
-      if (xhr.status === 201) {
-        item.serverId = body.id;
-        resolve(body);
-      } else reject(new Error(body.error || t("failed")));
+    reader.onerror = fail;
+    reader.onabort = fail;
+    reader.onload = () => {
+      clearTimeout(timer);
+      const bytes = new Uint8Array(reader.result);
+      bytes.length === blob.size ? resolve(bytes) : fail();
     };
-    xhr.onerror = () => reject(new Error(t("network")));
-    xhr.send(item.file);
+    timer = setTimeout(() => {
+      reader.abort();
+      fail();
+    }, 30000);
+    try {
+      reader.readAsArrayBuffer(blob);
+    } catch {
+      fail();
+    }
   });
+}
+async function api(url, options = {}, milliseconds = 30000) {
+  const controller = new AbortController();
+  let timer;
+  const request = (async () => {
+    const response = await fetch(url, {
+      ...options,
+      signal: controller.signal,
+      headers: { ...headers(), ...(options.headers || {}) },
+    });
+    const result = await response.json();
+    if (!response.ok) {
+      const error = new Error(result.error || t("failed"));
+      error.status = response.status;
+      throw error;
+    }
+    return result;
+  })();
+  try {
+    return await Promise.race([
+      request,
+      new Promise((_, reject) => {
+        timer = setTimeout(() => {
+          reject(transferError("timeout"));
+          controller.abort();
+        }, milliseconds);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+async function sampleFile(file) {
+  const first = await readFileBytes(file.slice(0, 32768));
+  const last = await readFileBytes(file.slice(Math.max(0, file.size - 32768)));
+  let value = "";
+  for (const byte of first) value += String.fromCharCode(byte);
+  for (const byte of last) value += String.fromCharCode(byte);
+  return btoa(value);
+}
+async function upload(item) {
+  item.stage = "preparing";
+  render();
+  const sample = await sampleFile(item.file);
+  let cached = {
+    offset: 0,
+    bytes: await readFileBytes(item.file.slice(0, CHUNK_BYTES)),
+  };
+  const metadata = JSON.stringify({
+    name: item.file.name,
+    size: item.file.size,
+    modified: item.file.lastModified,
+    sample,
+  });
+  let state,
+    attempts = 0;
+  while (!item.serverId) {
+    try {
+      if (!state)
+        state = await api("/uploads", {
+          method: "POST",
+          body: metadata,
+          headers: { "Content-Type": "application/json" },
+        });
+      item.uploadId = state.id;
+      if (
+        typeof state.id !== "string" ||
+        !Number.isSafeInteger(state.offset) ||
+        state.offset < 0 ||
+        state.offset > item.file.size
+      )
+        throw transferError("failed", "protocol");
+      if (state.done) {
+        item.serverId = state.id;
+        return;
+      }
+      if (state.offset === item.file.size) {
+        item.stage = "finalizing";
+        item.progress = 100;
+        render();
+        const result = await api(
+          "/finish?id=" + encodeURIComponent(state.id),
+          { method: "POST" },
+          120000,
+        );
+        if (result.id !== state.id) throw transferError("failed", "protocol");
+        item.serverId = result.id;
+        return;
+      }
+      item.stage = "preparing";
+      render();
+      if (!cached || cached.offset !== state.offset)
+        cached = {
+          offset: state.offset,
+          bytes: await readFileBytes(
+            item.file.slice(state.offset, state.offset + CHUNK_BYTES),
+          ),
+        };
+      item.stage = "uploading";
+      render();
+      const result = await api(
+        `/chunks?id=${encodeURIComponent(state.id)}&offset=${state.offset}`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/octet-stream" },
+          body: cached.bytes,
+        },
+      );
+      if (result.offset !== state.offset + cached.bytes.length)
+        throw transferError("failed", "protocol");
+      state.offset = result.offset;
+      cached = null;
+      attempts = 0;
+      item.progress = Math.floor((state.offset / item.file.size) * 100);
+      render();
+    } catch (error) {
+      const retryable = !error.code || error.code === "timeout";
+      if (
+        !retryable ||
+        (error.status &&
+          ![408, 409, 429, 500, 502, 503, 504].includes(error.status)) ||
+        ++attempts > 3 ||
+        !paired
+      )
+        throw error;
+      item.stage = "retrying";
+      render();
+      await new Promise((resolve) =>
+        setTimeout(resolve, error.status === 429 ? 60000 : attempts * 1000),
+      );
+      state = undefined;
+    }
+  }
 }
 $("send").onclick = async () => {
   if (busy) return;
   busy = true;
   message("");
   render();
-  const batch = queue.filter((x) => !x.done);
+  const batch = queue.filter((x) => !x.done),
+    failures = [];
   try {
     for (const item of batch) {
-      if (!item.serverId) {
-        item.progress = 0;
+      item.error = "";
+      try {
+        if (!item.serverId) {
+          item.progress = 0;
+          await upload(item);
+        }
+        item.done = true;
+        item.stage = "";
         render();
-        await upload(item);
-        await thumbnail(item);
+        void thumbnail(item);
+      } catch (error) {
+        item.stage = "";
+        item.error = error.message || t("network");
+        failures.push(item);
+        render();
+        if (item.uploadId)
+          void api(
+            "/pause?id=" + encodeURIComponent(item.uploadId),
+            { method: "POST" },
+            5000,
+          ).catch(() => {});
       }
-      item.done = true;
-      render();
     }
-    message("success", "success");
-  } catch (error) {
-    message("", "error", error.message || t("network"));
+    if (failures.length)
+      message(
+        "",
+        "error",
+        `${t("failed")} (${failures.length}/${batch.length}) ${failures[0].file.name}: ${failures[0].error}`,
+      );
+    else message("success", "success");
   } finally {
     busy = false;
     render();
@@ -269,6 +463,12 @@ async function preferences() {
       preferred = prefs.language === "ru" ? "ru" : "en";
       reduced = !!prefs.reducedMotion;
       applyLanguage();
+    } else if (response.status === 401) {
+      paired = false;
+      session = "";
+      sessionStorage.removeItem("tuda-session");
+      applyLanguage();
+      await connect();
     }
   } catch {}
 }
@@ -284,6 +484,8 @@ async function checkPairing() {
     const response = await fetch("/pairing", { headers: headers() });
     const result = await response.json();
     if (!response.ok) throw Error(result.error || t("scan"));
+    if (result.device?.secret)
+      localStorage.setItem("tuda-device", result.device.secret);
     if (result.status === "approved") {
       await finishConnection();
       return;
@@ -323,12 +525,37 @@ async function connect() {
       }
       session = "";
     }
+    const trusted = localStorage.getItem("tuda-device");
+    if (trusted) {
+      const response = await fetch("/restore", {
+        method: "POST",
+        headers: { Authorization: "Bearer " + trusted },
+      });
+      if (response.ok) {
+        const restored = await response.json();
+        session = restored.session;
+        sessionStorage.setItem("tuda-session", session);
+        await finishConnection();
+        return;
+      }
+      if (response.status === 401) localStorage.removeItem("tuda-device");
+    }
+    let deviceName;
+    try {
+      const hints = await navigator.userAgentData?.getHighEntropyValues([
+        "model",
+        "platformVersion",
+      ]);
+      if (hints?.platform === "Android" && hints.platformVersion)
+        deviceName = `Android ${hints.platformVersion}${hints.model ? " · " + hints.model : ""}`;
+    } catch {}
     const response = await fetch("/connect", {
       method: "POST",
       headers: {
         Authorization: "Bearer " + token,
         "X-Tuda-Language": language,
       },
+      body: JSON.stringify({ deviceName }),
     });
     const result = await response.json();
     if (response.status !== 202) throw Error(result.error || t("scan"));
@@ -350,7 +577,7 @@ async function thumbnail(item) {
   try {
     const image = new Image();
     image.src = item.preview;
-    await image.decode();
+    await bounded(image.decode(), 5000, "failed");
     if (image.naturalWidth * image.naturalHeight > 32000000) return;
     const ratio = Math.min(
       1,
@@ -361,15 +588,21 @@ async function thumbnail(item) {
     canvas.width = Math.max(1, Math.floor(image.naturalWidth * ratio));
     canvas.height = Math.max(1, Math.floor(image.naturalHeight * ratio));
     canvas.getContext("2d").drawImage(image, 0, 0, canvas.width, canvas.height);
-    const blob = await new Promise((resolve) =>
-      canvas.toBlob(resolve, "image/png"),
+    const blob = await bounded(
+      new Promise((resolve) => canvas.toBlob(resolve, "image/png")),
+      5000,
+      "failed",
     );
     if (blob && blob.size <= 96 * 1024)
-      await fetch("/thumbnail?id=" + encodeURIComponent(item.serverId), {
-        method: "POST",
-        headers: { ...headers(), "Content-Type": "image/png" },
-        body: blob,
-      });
+      await api(
+        "/thumbnail?id=" + encodeURIComponent(item.serverId),
+        {
+          method: "POST",
+          headers: { "Content-Type": "image/png" },
+          body: blob,
+        },
+        5000,
+      );
   } catch {}
 }
 window.addEventListener("beforeunload", (event) => {

@@ -29,6 +29,10 @@ import {
   shortcutDetails,
   taskbarDetails,
 } from "./desktop.js";
+import { CompanionStore } from "./companion.js";
+import { freeBytes } from "./limits.js";
+import http from "node:http";
+import https from "node:https";
 import { requireSpace } from "./limits.js";
 import { BackgroundController } from "./background.js";
 const dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -41,6 +45,7 @@ let shuttingDown = false,
   canExit = false;
 let receiver: Awaited<ReturnType<typeof startReceiver>> | undefined;
 let store: StateStore;
+let companion: CompanionStore;
 let qr = "",
   connected = false,
   error = "",
@@ -62,6 +67,8 @@ const state = () => ({
       ? `${receiver.scheme}://${selectedAddress}:${receiver.port}/#${receiver.token}`
       : "",
   settings,
+  devices: companion?.list() || [],
+  notes: companion?.messages() || [],
   pairings: receiver?.pending() || [],
   transfers: transfers.slice(0, 1000).map(({ tempPath, ...t }) => t),
 });
@@ -213,12 +220,25 @@ if (!app.requestSingleInstanceLock()) {
       settings = defaults(app.getPath("downloads"));
       error = "settingsLoad";
     }
+    companion = new CompanionStore(
+      path.join(app.getPath("userData"), "companions.json"),
+    );
+    try {
+      await companion.load();
+    } catch {
+      error = "trustLoad";
+    }
     const incoming = path.join(app.getPath("userData"), "incoming");
     await mkdir(incoming, { recursive: true });
     const known = new Set(transfers.map((t) => t.tempPath).filter(Boolean));
     for (const entry of await readdir(incoming)) {
       const file = path.join(incoming, entry);
-      if (!known.has(file)) await unlink(file).catch(() => {});
+      if (
+        !known.has(file) &&
+        !/^[a-f0-9-]{36}\.resume$/.test(entry) &&
+        entry !== "uploads.json"
+      )
+        await unlink(file).catch(() => {});
     }
     const pngPath = app.isPackaged
       ? path.join(process.resourcesPath, "tuda.png")
@@ -367,16 +387,133 @@ if (!app.requestSingleInstanceLock()) {
     handle("remove", async (_, id: string) => {
       const t = transfers.find((t) => t.id === id);
       if (!t || t.status === "receiving" || saving.has(id)) return;
-      if (t.tempPath) await unlink(t.tempPath).catch(() => {});
-      transfers = transfers.filter((t) => t.id !== id);
+      saving.add(t.id);
+      try {
+        await receiver?.removeUpload(t.id);
+        if (t.tempPath) await unlink(t.tempPath).catch(() => {});
+        transfers = transfers.filter((t) => t.id !== id);
+        await persist();
+        publish();
+      } finally {
+        saving.delete(t.id);
+      }
+    });
+    handle("forgetDevice", async (_, id: unknown) => {
+      if (typeof id !== "string") return;
+      const removed = receiver
+        ? await receiver.forgetDevice(id)
+        : (await companion.forget(id), []);
+      transfers = transfers.filter((t) => !removed?.includes(t.id));
+      await persist();
+      connected = false;
+      publish();
+    });
+    handle("renameDevice", async (_, id: unknown, name: unknown) => {
+      if (typeof id !== "string" || typeof name !== "string")
+        throw Error("Invalid device");
+      await companion.rename(id, name);
+      publish();
+    });
+    handle("sendText", async (_, id: unknown, text: unknown) => {
+      if (typeof id !== "string" || typeof text !== "string")
+        throw Error("Invalid text");
+      await companion.send(id, text, "computer");
+      publish();
+    });
+    handle("copyText", (_, id: unknown) => {
+      const note = companion.messages().find((n) => n.id === id);
+      if (note) clipboard.writeText(note.text);
+    });
+    handle("clearNotes", async () => {
+      const result = await dialog.showMessageBox(window, {
+        type: "question",
+        buttons: [
+          tr("Cancel", "Отмена"),
+          tr("Clear text history", "Очистить историю текста"),
+        ],
+        defaultId: 0,
+        cancelId: 0,
+        message: tr(
+          "Remove all exchanged text from this computer?",
+          "Удалить весь переданный текст с этого компьютера?",
+        ),
+      });
+      if (result.response === 1) {
+        await companion.clearNotes();
+        publish();
+      }
+    });
+    handle("cleanup", async (_, days: unknown) => {
+      if (typeof days !== "number" || ![0, 7, 30].includes(days))
+        throw Error("Invalid age");
+      const result = await dialog.showMessageBox(window, {
+        type: "question",
+        buttons: [tr("Cancel", "Отмена"), tr("Remove", "Удалить")],
+        defaultId: 0,
+        cancelId: 0,
+        message: tr(
+          "Remove old received files and history? Saved files on disk are kept.",
+          "Удалить старые полученные файлы и записи? Сохранённые файлы на диске останутся.",
+        ),
+      });
+      if (result.response !== 1) return;
+      const expired = transfers.filter(
+        (t) =>
+          t.status !== "receiving" &&
+          !saving.has(t.id) &&
+          t.createdAt <= Date.now() - days * 86400000,
+      );
+      const removed = new Set<string>();
+      for (const t of expired) {
+        if (saving.has(t.id) || t.status === "receiving") continue;
+        saving.add(t.id);
+        try {
+          await receiver?.removeUpload(t.id);
+          if (t.tempPath) await unlink(t.tempPath).catch(() => {});
+          removed.add(t.id);
+        } catch {
+        } finally {
+          saving.delete(t.id);
+        }
+      }
+      transfers = transfers.filter((t) => !removed.has(t.id));
       await persist();
       publish();
+    });
+    handle("diagnose", async () => {
+      let listener = false;
+      if (receiver) {
+        const url = `${receiver.scheme}://${receiver.host}:${receiver.port}/`;
+        listener = await new Promise<boolean>((resolve) => {
+          const req = (receiver!.scheme === "https" ? https : http).get(
+            url,
+            (res) => {
+              res.resume();
+              resolve(res.statusCode === 200);
+            },
+          );
+          req.setTimeout(3000, () => {
+            req.destroy();
+            resolve(false);
+          });
+          req.on("error", () => resolve(false));
+        });
+      }
+      return {
+        listener,
+        address: selectedAddress,
+        addresses: addresses(),
+        port: receiver?.port,
+        scheme: receiver?.scheme,
+        freeSpace: Number(await freeBytes(app.getPath("userData"))),
+      };
     });
     handle("settings", async (_, input: Record<string, unknown>) => {
       if (!input || typeof input !== "object" || Array.isArray(input))
         throw Error("Invalid settings");
       for (const key of [
         "autoSave",
+        "onboardingDone",
         "notifications",
         "reducedMotion",
         "backgroundMode",
@@ -437,10 +574,14 @@ if (!app.requestSingleInstanceLock()) {
         certPath && keyPath
           ? { cert: await readFile(certPath), key: await readFile(keyPath) }
           : undefined;
+      if (error === "trustLoad")
+        throw Error("Trusted device store could not be loaded");
       receiver = await startReceiver({
         host: chooseAddress(settings.address, addresses()) || "127.0.0.1",
         tls,
         directory: incoming,
+        companion,
+        port: 47831,
         phoneScript: await readFile(
           path.join(dirname, "../dist/phone.js"),
           "utf8",
@@ -485,7 +626,8 @@ if (!app.requestSingleInstanceLock()) {
             }
           } else transfers[i] = t;
           publish();
-          if (t.status === "error") void persist().catch(() => {});
+          if (t.status === "error" || t.status === "paused")
+            void persist().catch(() => {});
         },
         onComplete: async (t) => {
           t.pendingPresentation = false;
@@ -516,7 +658,7 @@ if (!app.requestSingleInstanceLock()) {
       });
       await updateQR();
     } catch {
-      error = "serverFailed";
+      if (error !== "trustLoad") error = "serverFailed";
     }
     starting = false;
     publish();

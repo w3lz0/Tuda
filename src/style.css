@@ -1184,3 +1184,234 @@ nav button svg {
     padding: 0 18px;
   }
 }
+.feature-panel {
+  margin: 22px 0;
+  padding: 22px;
+  background: #1e1e1e;
+  border: 1px solid #ffffff12;
+  border-radius: 14px;
+}
+.feature-panel h3 {
+  margin-top: 0;
+  font-size: 15px;
+}
+.feature-panel p,
+.feature-panel li {
+  font-size: 12px;
+  line-height: 1.7;
+}
+.feature-panel input,
+.feature-panel select,
+.history-tools input,
+.history-tools select,
+.feature-panel textarea {
+  padding: 10px 12px;
+  border: 1px solid #555;
+  border-radius: 8px;
+  background: #272727;
+  color: #eee;
+  font: inherit;
+  max-width: 100%;
+}
+.feature-panel textarea {
+  display: block;
+  width: 100%;
+  margin: 14px 0;
+  resize: vertical;
+}
+.feature-panel input:focus-visible,
+.feature-panel textarea:focus-visible,
+.history-tools input:focus-visible {
+  outline: 2px solid #c5d6e5;
+  outline-offset: 3px;
+}
+.muted-copy {
+  color: #aaa;
+}
+.device-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  justify-content: space-between;
+  padding: 18px 0;
+  border-top: 1px solid #ffffff14;
+}
+.device-row p {
+  margin: 5px 0;
+  color: #aaa;
+}
+.feature-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.feature-confirm {
+  flex-basis: 100%;
+  padding: 16px;
+  background: #292222;
+  border-radius: 10px;
+}
+.note-card p {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.note-card small {
+  color: #aaa;
+}
+.history-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 22px 0;
+}
+.history-tools input {
+  flex: 1;
+  min-width: 140px;
+}
+.file-list.photo-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(210px, 100%), 1fr));
+  gap: 14px;
+}
+.photo-grid .file-card {
+  flex-wrap: wrap;
+  position: relative;
+  align-items: flex-start;
+}
+.photo-grid .file-thumbnail {
+  width: 100%;
+  height: 150px;
+  flex-basis: 100%;
+}
+.photo-grid .file-thumbnail img {
+  object-fit: contain;
+}
+.photo-grid .file-info {
+  width: 100%;
+  flex-basis: 100%;
+}
+.photo-grid .file-actions {
+  flex-wrap: wrap;
+}
+.welcome {
+  max-height: 90vh;
+  overflow-y: auto;
+}
+
+.modal {
+  max-height: calc(100vh / var(--interface-scale) - 40px);
+  overflow-y: auto;
+}
+.storage-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 18px;
+  margin: 18px 0;
+  color: #aaa;
+}
+.storage-summary strong {
+  color: #eee;
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+}
+.storage-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px;
+  margin: 20px 0 16px;
+}
+.storage-age {
+  flex: 1 1 260px;
+  min-width: 0;
+  max-width: 100%;
+}
+.storage-age label {
+  display: block;
+  margin-bottom: 8px;
+  color: #aaa;
+  font-size: 11px;
+}
+.storage-age select {
+  display: block;
+  width: 100%;
+  min-height: 42px;
+}
+.storage-controls .small-button,
+.device-name-form .small-button {
+  font-size: 12px;
+  line-height: 20px;
+  min-height: 42px;
+  white-space: nowrap;
+  padding: 10px 14px;
+  justify-content: center;
+}
+.storage-panel > .muted-copy {
+  margin-bottom: 0;
+}
+.device-info {
+  flex: 1 1 260px;
+  min-width: 0;
+}
+.device-info strong,
+.device-info p {
+  overflow-wrap: anywhere;
+}
+.device-name-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin-top: 16px;
+}
+.device-name-form input {
+  flex: 1 1 200px;
+  width: 100%;
+  min-width: 0;
+  min-height: 42px;
+}
+.device-row > .feature-actions {
+  align-self: flex-start;
+  flex-shrink: 0;
+}
+
+.storage-age select,
+.device-name-form input {
+  font-size: 12px;
+  line-height: 20px;
+}
+
+.feature-confirm p {
+  margin: 0;
+  color: #d5c6c6;
+}
+.feature-confirm-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin-top: 16px;
+}
+.feature-confirm-actions .small-button {
+  max-width: 100%;
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: center;
+  min-height: 40px;
+  padding: 10px 14px;
+  font-size: 12px;
+  line-height: 18px;
+  justify-content: center;
+}
+.feature-confirm-actions .danger-button {
+  color: #ffd7d7;
+  background: #462e2e;
+  border-color: #795050;
+}
+.feature-confirm-actions .danger-button:hover {
+  background: #563737;
+  border-color: #a16a6a;
+}
